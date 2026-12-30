@@ -40,17 +40,21 @@ npm run typecheck
 
 ## Website (beta)
 
-Every push to `main` builds the web app and publishes it to GitHub Pages (`.github/workflows/deploy-web.yml`). Free, no extra accounts.
+The live site is https://tripfork.app, hosted free on Cloudflare Pages. Every push to `main` deploys it, and every pull request gets its own preview link.
 
-- Live site: https://tripfork.app (custom domain)
-- Fallback address before the domain is set up: https://justintryingmybest.github.io/vagabond/
-- One-time setup: repo **Settings > Pages > Build and deployment > Source: GitHub Actions**, then re-run the "Deploy website" workflow.
+Cloudflare Pages project settings:
 
-Custom domain (tripfork.app, registered on GoDaddy):
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` |
+| Framework preset | None |
+| Build command | `npx expo export --platform web` |
+| Output directory | `dist` |
+| Environment variable | `NODE_VERSION` = `22` |
 
-1. In GoDaddy, open the domain's **DNS** page. Delete the default `@` A record ("Parked") and add four A records for `@`: `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`. Change the `www` CNAME to `justintryingmybest.github.io`.
-2. In the repo, add an Actions variable `CUSTOM_DOMAIN` set to `tripfork.app` (Settings > Secrets and variables > Actions > Variables). The build then serves from the domain root and writes the `CNAME` file.
-3. In Settings > Pages, enter the same domain, wait for the DNS check, and tick **Enforce HTTPS**.
+Links like `/trip/123` work without extra config: when a build has no `404.html`, Pages serves `index.html` for unknown paths and the app routes from there. Don't add a `404.html` to the build.
+
+Domain: `tripfork.app` is registered at GoDaddy, with its nameservers pointed at Cloudflare (required for a bare domain on Pages). DNS records are managed in Cloudflare, and `tripfork.app` and `www.tripfork.app` are added under the Pages project's Custom domains.
 
 The site still runs on sample data kept in the browser's memory, so a refresh resets it and testers don't see each other's changes until sign-in and Supabase sync land.
 
