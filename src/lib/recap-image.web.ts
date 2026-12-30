@@ -45,7 +45,10 @@ export async function renderRecap(input: RecapInput): Promise<Blob | null> {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   await document.fonts?.ready;
-  const photos = await Promise.all(input.photos.slice(0, MAX_STORY_PHOTOS).map(loadImage));
+  const photos = await Promise.all(input.photos
+      .filter((b) => !b.type.startsWith('video/'))
+      .slice(0, MAX_STORY_PHOTOS)
+      .map(loadImage));
   if (input.kind === 'story') drawStory(ctx, input, photos.filter(Boolean) as HTMLImageElement[]);
   else drawSticker(ctx, input);
   return new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'));
@@ -286,15 +289,39 @@ export function smoothPath(ctx: CanvasRenderingContext2D, pts: Point[]) {
   }
 }
 
-export function drawCover(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number, r: number) {
-  const s = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+export type CoverSource = HTMLImageElement | HTMLCanvasElement | HTMLVideoElement;
+
+function sizeOf(src: CoverSource): [number, number] {
+  if (src instanceof HTMLImageElement) return [src.naturalWidth, src.naturalHeight];
+  if (src instanceof HTMLVideoElement) return [src.videoWidth, src.videoHeight];
+  return [src.width, src.height];
+}
+
+/** Draws an image, downscaled photo or video frame to fill the box, cropping the overflow. */
+export function drawCover(ctx: CanvasRenderingContext2D, img: CoverSource, x: number, y: number, w: number, h: number, r: number) {
+  const [iw, ih] = sizeOf(img);
+  if (!iw || !ih) return;
+  const s = Math.max(w / iw, h / ih);
   const sw = w / s;
   const sh = h / s;
   ctx.save();
   roundRect(ctx, x, y, w, h, r);
   ctx.clip();
-  ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
+  ctx.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, w, h);
   ctx.restore();
+}
+
+/** Loads a photo shrunk to at most `max` px on its long side, to keep memory low on phones. */
+export async function loadPhotoScaled(blob: Blob, max = 1280): Promise<HTMLCanvasElement | null> {
+  const img = await loadImage(blob);
+  if (!img) return null;
+  const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * k);
+  c.height = Math.round(img.naturalHeight * k);
+  c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(img.src);
+  return c;
 }
 
 export function drawForkIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number, color: string) {

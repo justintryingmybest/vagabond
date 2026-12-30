@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { dateRange, pickHighlights, projectRoute, recapStats, routeStops, sceneAt, videoTimeline } from './recap.ts';
+import { assignMedia, clipHold, dateRange, photoHold, pickHighlights, projectRoute, recapStats, routeStops, sceneAt, videoTimeline } from './recap.ts';
 import type { Stop, Trip } from './types.ts';
 
 const stop = (id: string, kind: Stop['kind'], lat: number, lng: number, priceCents?: number): Stop => ({
@@ -74,4 +74,30 @@ test('the video timeline is continuous and voice-over pacing is slower', () => {
   assert.ok(slow[slow.length - 1].end > fast[fast.length - 1].end + 5);
   assert.equal(sceneAt(fast, 0).kind, 'intro');
   assert.equal(sceneAt(fast, 999).kind, 'outro');
+});
+
+test('the video timeline takes a hold per highlight', () => {
+  const scenes = videoTimeline([1.6, 4, 2.2], false);
+  const stops = scenes.filter((s) => s.kind === 'stop');
+  assert.deepEqual(stops.map((s) => Math.round((s.end - s.start) * 10) / 10), [1.6, 4, 2.2]);
+  for (let i = 1; i < scenes.length; i++) assert.equal(scenes[i].start, scenes[i - 1].end);
+});
+
+test('photos hold shorter when there are many, clips play their own length within limits', () => {
+  assert.ok(photoHold(15, false) < photoHold(4, false));
+  assert.equal(clipHold(2.5, false), 2.5);
+  assert.equal(clipHold(30, false), 4);
+  assert.equal(clipHold(30, true), 6);
+  assert.equal(clipHold(0.4, false), 1.5);
+});
+
+test('media spread over the route, several per stop when there are more media than stops', () => {
+  assert.deepEqual(assignMedia(10, 0, 6).groups, [[], [], [], [], [], []]);
+  const few = assignMedia(10, 3);
+  assert.deepEqual(few.highlights, [0, 5, 9]);
+  assert.deepEqual(few.groups, [[0], [1], [2]]);
+  const many = assignMedia(4, 10);
+  assert.deepEqual(many.highlights, [0, 1, 2, 3]);
+  assert.deepEqual(many.groups.flat(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.ok(many.groups.every((g) => g.length >= 2));
 });

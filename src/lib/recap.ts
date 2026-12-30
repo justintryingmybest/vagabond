@@ -88,23 +88,59 @@ export type VideoScene =
 /**
  * Timeline in seconds for the route video: title, then for each highlight the
  * dot travels there and the video cuts to that stop, then the end card.
- * Voice-over pacing holds each stop longer so people can talk over it.
+ * `holds` is how long to stay at each highlight (a number gives every
+ * highlight the default hold). Voice-over pacing is slower so people can talk
+ * over it, and travel gets quicker as the number of highlights grows.
  */
-export function videoTimeline(highlights: number, voiceOver: boolean): VideoScene[] {
-  const hold = voiceOver ? 4 : 1.6;
-  const travel = voiceOver ? 1.4 : 1;
+export function videoTimeline(holds: number | number[], voiceOver: boolean): VideoScene[] {
+  const count = Array.isArray(holds) ? holds.length : holds;
+  const perStop = Array.isArray(holds) ? holds : Array.from({ length: holds }, () => photoHold(holds, voiceOver));
+  const travel = (voiceOver ? 1.4 : 1) * (count > 8 ? 0.7 : 1);
   const scenes: VideoScene[] = [{ kind: 'intro', start: 0, end: voiceOver ? 2.5 : 1.8 }];
   let t = scenes[0].end;
-  for (let i = 0; i < highlights; i++) {
+  for (let i = 0; i < count; i++) {
     if (i > 0) {
       scenes.push({ kind: 'travel', start: t, end: t + travel, from: i - 1, to: i });
       t += travel;
     }
-    scenes.push({ kind: 'stop', start: t, end: t + hold, at: i });
-    t += hold;
+    scenes.push({ kind: 'stop', start: t, end: t + perStop[i], at: i });
+    t += perStop[i];
   }
   scenes.push({ kind: 'outro', start: t, end: t + (voiceOver ? 3.5 : 2.6) });
   return scenes;
+}
+
+/** Seconds to show one photo; shorter when there are many, so the video stays snappy. */
+export function photoHold(mediaCount: number, voiceOver: boolean): number {
+  if (voiceOver) return mediaCount > 8 ? 3 : 4;
+  return mediaCount > 8 ? 1.1 : 1.6;
+}
+
+/** Seconds to play a video clip: its own length, kept between 1.5 s and 4 s (6 s for voice-over). */
+export function clipHold(clipSeconds: number, voiceOver: boolean): number {
+  const max = voiceOver ? 6 : 4;
+  if (!Number.isFinite(clipSeconds) || clipSeconds <= 0) return max;
+  return Math.min(max, Math.max(1.5, clipSeconds));
+}
+
+/**
+ * Spreads the traveler's photos and clips (in trip order) over the route.
+ * Returns which stops become highlights and which media each one shows.
+ * With more media than stops, a stop shows several in a row.
+ */
+export function assignMedia(stopCount: number, mediaCount: number, maxHighlights = 6) {
+  if (mediaCount === 0) {
+    const highlights = pickHighlights(stopCount, maxHighlights);
+    return { highlights, groups: highlights.map(() => [] as number[]) };
+  }
+  const n = Math.min(stopCount, mediaCount);
+  const highlights = pickHighlights(stopCount, n);
+  const groups = highlights.map((_, i) => {
+    const from = Math.floor((i * mediaCount) / n);
+    const to = Math.floor(((i + 1) * mediaCount) / n);
+    return Array.from({ length: to - from }, (_, k) => from + k);
+  });
+  return { highlights, groups };
 }
 
 export const sceneAt = (scenes: VideoScene[], t: number): VideoScene =>
