@@ -1,16 +1,16 @@
 {
   "expo": {
-    "name": "Vagabond",
-    "slug": "vagabond",
+    "name": "TripFork",
+    "slug": "tripfork",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "vagabond",
+    "scheme": "tripfork",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon",
       "supportsTablet": true,
-      "bundleIdentifier": "app.vagabond.ios"
+      "bundleIdentifier": "app.tripfork.ios"
     },
     "android": {
       "adaptiveIcon": {

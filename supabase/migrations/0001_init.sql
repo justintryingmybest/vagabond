@@ -1,4 +1,4 @@
--- Vagabond initial schema. Mirrors src/lib/types.ts.
+-- TripFork initial schema. Mirrors src/lib/types.ts.
 -- Apply with the Supabase CLI (`supabase db push`) once a free project exists.
 
 create extension if not exists postgis;

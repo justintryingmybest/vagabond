@@ -1,5 +1,5 @@
 /**
- * Past trips taken before joining Vagabond (or not planned in the app),
+ * Past trips taken before joining TripFork (or not planned in the app),
  * reduced to passport stamps. Sample data for the beta; in production these
  * come from completed trips plus anything the traveler adds by hand.
  */
