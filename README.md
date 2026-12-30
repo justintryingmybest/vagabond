@@ -47,12 +47,12 @@ Cloudflare settings (Workers & Pages > vagabond > Settings > Build):
 | Setting | Value |
 | --- | --- |
 | Git repository | `justintryingmybest/vagabond`, production branch `main` |
-| Build command | `npx expo export --platform web` |
+| Build command | leave empty (`wrangler.jsonc` runs the build) |
 | Deploy command | `npx wrangler deploy` |
 | Non-production branch deploy command | `npx wrangler versions upload` |
 | Build variable | `NODE_VERSION` = `22` |
 
-`wrangler.jsonc` tells Cloudflare to serve `./dist` and to answer unknown paths like `/trip/123` with `index.html` (`not_found_handling: single-page-application`), so the app's router handles them. Don't add a `404.html` to the build.
+`wrangler.jsonc` builds the site (`npm ci && npx expo export --platform web`), serves `./dist`, and to answer unknown paths like `/trip/123` with `index.html` (`not_found_handling: single-page-application`), so the app's router handles them. Don't add a `404.html` to the build.
 
 Domain: `tripfork.app` is registered at GoDaddy, with its nameservers pointed at Cloudflare. Add `tripfork.app` and `www.tripfork.app` under the Worker's Settings > Domains & Routes > Custom domain; Cloudflare creates the DNS records and HTTPS certificate.
 
