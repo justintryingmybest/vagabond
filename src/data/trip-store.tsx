@@ -48,8 +48,12 @@ type TripStore = {
   updateBooking: (tripId: string, stopId: string, patch: Partial<Booking>) => void;
   castVote: (tripId: string, voteId: string, optionId: string) => void;
   publish: (tripId: string) => void;
-  /** Copy a published trip into a new private trip owned by the current user. */
-  fork: (tripId: string) => string | undefined;
+  /**
+   * Copy a published trip into a new private trip owned by the current user.
+   * Takes the trip itself too, for public trips opened from a link that
+   * aren't in this list.
+   */
+  fork: (src: Trip | string, opts?: ops.ForkOptions) => string | undefined;
   /** Add a new trip (e.g. from a proposal) owned by the current user. */
   addTrip: (trip: Omit<Trip, 'id' | 'authorId' | 'members'>) => string;
   /** Swap the plans (stops and titles) of two days, keeping their dates. */
@@ -82,8 +86,18 @@ export function useTrips(): TripStore {
   return v;
 }
 
-/** Shared trip link, viewable by anyone once the trip is public. */
-export const tripLink = (tripId: string) => `${siteUrl}/trip/${tripId}`;
+/** Public trip link, tripfork.app/t/<slug>, viewable by anyone once the trip is published. */
+export const tripLink = (trip: Pick<Trip, 'id' | 'slug'>) => `${siteUrl}/t/${trip.slug ?? trip.id}`;
+
+/** Find a trip by its link name or id. */
+export const findTrip = (trips: Trip[], key: string) => trips.find((t) => t.slug === key || t.id === key);
+
+const published = (t: Trip): Trip => ({
+  ...t,
+  visibility: 'public',
+  publishedAt: t.publishedAt ?? today(),
+  slug: t.slug ?? ops.makeSlug(t.title, t.id),
+});
 
 const seedName = (id: string) => seedUsers.find((u) => u.id === id)?.name;
 
@@ -119,12 +133,11 @@ function DemoStore({ children }: { children: ReactNode }) {
       toggleSkip: (tripId, stopId) => editTrip(tripId, (t) => ops.toggleSkip(t, stopId, me)),
       updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, me)),
-      publish: (tripId) =>
-        editTrip(tripId, (t) => ({ ...t, visibility: 'public', publishedAt: today() })),
-      fork: (tripId) => {
-        const src = trips.find((t) => t.id === tripId);
+      publish: (tripId) => editTrip(tripId, published),
+      fork: (from, opts) => {
+        const src = typeof from === 'string' ? trips.find((t) => t.id === from) : from;
         if (!src) return undefined;
-        const copy = ops.forkTrip(src, newId('t'), me);
+        const copy = ops.forkTrip(src, newId('t'), me, opts);
         setTrips((all) => [copy, ...all]);
         setForkCounts((c) => ({ ...c, [src.id]: (c[src.id] ?? 0) + 1 }));
         setRecentForks((c) => ({ ...c, [src.id]: (c[src.id] ?? 0) + 1 }));
@@ -164,7 +177,7 @@ const toUser = (p: ProfileRow): User => ({
 });
 
 const TRIP_SELECT =
-  'id, author_id, visibility, published_at, forked_from_id, doc, version, trip_members(user_id, role), trip_private(doc)';
+  'id, author_id, visibility, published_at, slug, forked_from_id, doc, version, trip_members(user_id, role), trip_private(doc)';
 
 function CloudStore({ userId, email, children }: { userId: string; email?: string; children: ReactNode }) {
   const db = supabase!;
@@ -264,6 +277,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
             p_set_visibility: changedVisibility,
             p_visibility: changedVisibility ? next.visibility : null,
             p_published_at: changedVisibility ? (next.publishedAt ?? null) : null,
+            p_slug: changedVisibility ? (next.slug ?? null) : null,
           });
           if (error) throw error;
           if (typeof version === 'number') {
@@ -352,11 +366,11 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       toggleSkip: (tripId, stopId) => editTrip(tripId, (t) => ops.toggleSkip(t, stopId, userId)),
       updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, userId)),
-      publish: (tripId) => editTrip(tripId, (t) => ({ ...t, visibility: 'public', publishedAt: today() })),
-      fork: (tripId) => {
-        const src = allTrips.find((t) => t.id === tripId);
+      publish: (tripId) => editTrip(tripId, published),
+      fork: (from, opts) => {
+        const src = typeof from === 'string' ? allTrips.find((t) => t.id === from) : from;
         if (!src) return undefined;
-        const copy = ops.forkTrip(src, ops.uuid(), userId);
+        const copy = ops.forkTrip(src, ops.uuid(), userId, opts);
         insertTrip(copy);
         return copy.id;
       },

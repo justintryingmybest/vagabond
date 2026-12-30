@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { castVote, forkTrip, fromRow, privateDoc, publicDoc, toggleSkip, uuid } from './trip-ops.ts';
+import { castVote, forkTrip, fromRow, makeSlug, privateDoc, publicDoc, toggleSkip, uuid } from './trip-ops.ts';
 import type { Trip } from './types.ts';
 
 const trip: Trip = {
@@ -104,4 +104,20 @@ test('uuids are v4-shaped and unique', () => {
   const a = uuid();
   assert.match(a, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.notEqual(a, uuid());
+});
+
+test('a fork can move to new dates and leave stops out', () => {
+  const f = forkTrip(trip, 'new', 'c', { startDate: '2027-05-01', dropStopIds: ['s1'], title: ' My Lisbon ' });
+  assert.equal(f.title, 'My Lisbon');
+  assert.equal(f.startDate, '2027-05-01');
+  assert.equal(f.endDate, '2027-05-04');
+  assert.equal(f.days[0].date, '2027-05-01');
+  assert.equal(f.days[0].stops.length, 0);
+  assert.equal(f.slug, undefined);
+});
+
+test('slugs are short, readable and link-safe', () => {
+  assert.equal(makeSlug('Portugal, coast to coast!', '3f9a7c00-1111'), 'portugal-coast-to-coast-3f9a');
+  assert.equal(makeSlug('São Miguel & Açores', 'abcd'), 'sao-miguel-acores-abcd');
+  assert.equal(makeSlug('🌴', 'abcd-ef'), 'abcd');
 });

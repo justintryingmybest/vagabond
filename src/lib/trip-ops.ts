@@ -3,6 +3,7 @@
  * new Trip, so the cloud store can re-apply an edit to a fresher copy of the
  * trip when a friend saved first.
  */
+import { addDays } from './dates.ts';
 import type { Booking, Trip } from './types.ts';
 
 type StopT = Trip['days'][number]['stops'][number];
@@ -57,14 +58,28 @@ export function swapDays(t: Trip, dayA: string, dayB: string): Trip {
   };
 }
 
+/** Choices made on the "Make it yours" screen when forking. */
+export type ForkOptions = {
+  title?: string;
+  /** New first day; every day moves by the same amount. */
+  startDate?: string;
+  /** Stops to leave out of the copy. */
+  dropStopIds?: string[];
+};
+
 /** A private copy of a trip for `me`. Keeps the plan, not the group's personal state. */
-export function forkTrip(src: Trip, id: string, me: string): Trip {
+export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = {}): Trip {
+  const shift = opts.startDate ? daysBetween(src.startDate, opts.startDate) : 0;
+  const drop = new Set(opts.dropStopIds ?? []);
   const copy: Trip = {
     ...structuredClone(src),
     id,
-    title: `${src.title} (my version)`,
+    title: opts.title?.trim() || `${src.title} (my version)`,
+    startDate: addDays(src.startDate, shift),
+    endDate: addDays(src.endDate, shift),
     visibility: 'private',
     publishedAt: undefined,
+    slug: undefined,
     forkedFromId: src.id,
     authorId: me,
     members: [{ userId: me, role: 'owner' }],
@@ -73,7 +88,8 @@ export function forkTrip(src: Trip, id: string, me: string): Trip {
   };
   copy.days = copy.days.map((d) => ({
     ...d,
-    stops: d.stops.map((s) => ({
+    date: addDays(d.date, shift),
+    stops: d.stops.filter((s) => !drop.has(s.id)).map((s) => ({
       ...s,
       skippedBy: [],
       booking: {
@@ -84,6 +100,24 @@ export function forkTrip(src: Trip, id: string, me: string): Trip {
     })),
   }));
   return copy;
+}
+
+function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86_400_000);
+}
+
+/** Link name for a published trip: words from the title plus a short piece of the id, e.g. "lisbon-long-weekend-3f9a". */
+export function makeSlug(title: string, id: string): string {
+  const words = title
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/, '');
+  const tail = id.replace(/[^a-z0-9]/gi, '').slice(0, 4).toLowerCase();
+  return words ? `${words}-${tail}` : tail;
 }
 
 /** Random v4 UUID, so new trips have their database id before they're saved. */
@@ -99,7 +133,7 @@ export function uuid(): string {
 }
 
 /** Fields stored as table columns rather than inside the trip documents. */
-export type TripColumns = Pick<Trip, 'id' | 'authorId' | 'visibility' | 'publishedAt' | 'forkedFromId' | 'members'>;
+export type TripColumns = Pick<Trip, 'id' | 'authorId' | 'visibility' | 'publishedAt' | 'slug' | 'forkedFromId' | 'members'>;
 export type TripDoc = Omit<Trip, keyof TripColumns>;
 
 /** What only members of a trip can read (the `trip_private` table). */
@@ -111,8 +145,8 @@ export type PrivateDoc = {
 
 /** The shareable plan: no votes, expenses, skips, or booking details beyond status and link. */
 export function publicDoc(t: Trip): TripDoc {
-  const { id, authorId, visibility, publishedAt, forkedFromId, members, ...doc } = t;
-  void [id, authorId, visibility, publishedAt, forkedFromId, members];
+  const { id, authorId, visibility, publishedAt, slug, forkedFromId, members, ...doc } = t;
+  void [id, authorId, visibility, publishedAt, slug, forkedFromId, members];
   return {
     ...doc,
     votes: [],
@@ -146,6 +180,7 @@ export type TripRow = {
   author_id: string;
   visibility: Trip['visibility'];
   published_at: string | null;
+  slug?: string | null;
   forked_from_id: string | null;
   doc: TripDoc;
   version: number;
@@ -179,6 +214,7 @@ export function fromRow(r: TripRow): Trip {
     authorId: r.author_id,
     visibility: r.visibility,
     publishedAt: r.published_at ? r.published_at.slice(0, 10) : undefined,
+    ...(r.slug ? { slug: r.slug } : {}),
     forkedFromId: r.forked_from_id ?? undefined,
     members,
   };

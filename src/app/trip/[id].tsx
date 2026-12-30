@@ -59,8 +59,7 @@ export default function TripScreen() {
           <Button
             label="Fork this trip"
             onPress={() => {
-              const newId = store.fork(trip.id);
-              if (newId) router.replace({ pathname: '/trip/[id]', params: { id: newId } });
+              router.push({ pathname: '/fork/[id]', params: { id: trip.slug ?? trip.id } });
             }}
           />
         ) : null}
@@ -81,12 +80,18 @@ export default function TripScreen() {
             }}
           />
         ) : null}
-        {store.cloud && trip.visibility === 'public' && !trip.id.startsWith('t-') ? (
+        {trip.publishedAt && isOwner ? (
+          <Button
+            label="Share recap"
+            onPress={() => router.push({ pathname: '/recap/[id]', params: { id: trip.id } })}
+          />
+        ) : null}
+        {trip.visibility === 'public' ? (
           <Button
             variant="secondary"
-            label="Share"
+            label="Copy link"
             onPress={async () =>
-              setShareStatus(await shareLink(tripLink(trip.id), `${trip.title} on TripFork`))
+              setShareStatus(await shareLink(tripLink(trip), `${trip.title} on TripFork`))
             }
           />
         ) : null}
