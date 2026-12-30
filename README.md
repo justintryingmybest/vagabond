@@ -40,17 +40,21 @@ npm run typecheck
 
 ## Website (beta)
 
-Every push to `main` builds the web app and publishes it to GitHub Pages (`.github/workflows/deploy-web.yml`). Free, no extra accounts.
+The live site is https://tripfork.app, hosted free on Cloudflare Workers (static assets, the `vagabond` Worker). Every push to `main` deploys it, and other branches get preview builds.
 
-- Live site: https://tripfork.app (custom domain)
-- Fallback address before the domain is set up: https://justintryingmybest.github.io/vagabond/
-- One-time setup: repo **Settings > Pages > Build and deployment > Source: GitHub Actions**, then re-run the "Deploy website" workflow.
+Cloudflare settings (Workers & Pages > vagabond > Settings > Build):
 
-Custom domain (tripfork.app, registered on GoDaddy):
+| Setting | Value |
+| --- | --- |
+| Git repository | `justintryingmybest/vagabond`, production branch `main` |
+| Build command | leave empty (`wrangler.jsonc` runs the build) |
+| Deploy command | `npx wrangler deploy` |
+| Non-production branch deploy command | `npx wrangler versions upload` |
+| Build variable | `NODE_VERSION` = `22` |
 
-1. In GoDaddy, open the domain's **DNS** page. Delete the default `@` A record ("Parked") and add four A records for `@`: `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`. Change the `www` CNAME to `justintryingmybest.github.io`.
-2. In the repo, add an Actions variable `CUSTOM_DOMAIN` set to `tripfork.app` (Settings > Secrets and variables > Actions > Variables). The build then serves from the domain root and writes the `CNAME` file.
-3. In Settings > Pages, enter the same domain, wait for the DNS check, and tick **Enforce HTTPS**.
+`wrangler.jsonc` builds the site (`npm ci && npx expo export --platform web`), serves `./dist`, and answers unknown paths like `/trip/123` with `index.html` (`not_found_handling: single-page-application`), so the app's router handles them. Don't add a `404.html` to the build.
+
+Domain: `tripfork.app` is registered at GoDaddy, with its nameservers pointed at Cloudflare. Add `tripfork.app` and `www.tripfork.app` under the Worker's Settings > Domains & Routes > Custom domain; Cloudflare creates the DNS records and HTTPS certificate.
 
 The site still runs on sample data kept in the browser's memory, so a refresh resets it and testers don't see each other's changes until sign-in and Supabase sync land.
 
