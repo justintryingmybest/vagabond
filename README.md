@@ -40,21 +40,21 @@ npm run typecheck
 
 ## Website (beta)
 
-The live site is https://tripfork.app, hosted free on Cloudflare Pages. Every push to `main` deploys it, and every pull request gets its own preview link.
+The live site is https://tripfork.app, hosted free on Cloudflare Workers (static assets, the `vagabond` Worker). Every push to `main` deploys it, and other branches get preview builds.
 
-Cloudflare Pages project settings:
+Cloudflare settings (Workers & Pages > vagabond > Settings > Build):
 
 | Setting | Value |
 | --- | --- |
-| Production branch | `main` |
-| Framework preset | None |
+| Git repository | `justintryingmybest/vagabond`, production branch `main` |
 | Build command | `npx expo export --platform web` |
-| Output directory | `dist` |
-| Environment variable | `NODE_VERSION` = `22` |
+| Deploy command | `npx wrangler deploy` |
+| Non-production branch deploy command | `npx wrangler versions upload` |
+| Build variable | `NODE_VERSION` = `22` |
 
-Links like `/trip/123` work without extra config: when a build has no `404.html`, Pages serves `index.html` for unknown paths and the app routes from there. Don't add a `404.html` to the build.
+`wrangler.jsonc` tells Cloudflare to serve `./dist` and to answer unknown paths like `/trip/123` with `index.html` (`not_found_handling: single-page-application`), so the app's router handles them. Don't add a `404.html` to the build.
 
-Domain: `tripfork.app` is registered at GoDaddy, with its nameservers pointed at Cloudflare (required for a bare domain on Pages). DNS records are managed in Cloudflare, and `tripfork.app` and `www.tripfork.app` are added under the Pages project's Custom domains.
+Domain: `tripfork.app` is registered at GoDaddy, with its nameservers pointed at Cloudflare. Add `tripfork.app` and `www.tripfork.app` under the Worker's Settings > Domains & Routes > Custom domain; Cloudflare creates the DNS records and HTTPS certificate.
 
 The site still runs on sample data kept in the browser's memory, so a refresh resets it and testers don't see each other's changes until sign-in and Supabase sync land.
 
