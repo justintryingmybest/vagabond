@@ -73,12 +73,21 @@ export type ForkOptions = {
   dropStopIds?: string[];
   /** Whole days to leave out. Later days move up, so the trip gets shorter. */
   dropDayIds?: string[];
+  /**
+   * Stops to add to the copy, such as the traveler's own flights. A stop that
+   * `replaces` others takes the place of the first one; otherwise it goes in
+   * by start time. If its day was left out, it moves to the next kept day.
+   */
+  addStops?: AddedStop[];
 };
+
+export type AddedStop = { dayId: string; stop: StopT; replaces?: string[] };
 
 /** A private copy of a trip for `me`. Keeps the plan, not the group's personal state. */
 export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = {}): Trip {
   const shift = opts.startDate ? daysBetween(src.startDate, opts.startDate) : 0;
-  const drop = new Set(opts.dropStopIds ?? []);
+  const added = opts.addStops ?? [];
+  const drop = new Set([...(opts.dropStopIds ?? []), ...added.flatMap((a) => a.replaces ?? [])]);
   const copy: Trip = {
     ...structuredClone(src),
     id,
@@ -117,7 +126,32 @@ export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = 
       };
     }),
   }));
+  for (const a of added) placeStop(copy, src, a, drop);
   return copy;
+}
+
+/** Put an added stop on its day (or the next kept one) in a sensible spot. */
+function placeStop(copy: Trip, src: Trip, a: AddedStop, drop: Set<string>) {
+  if (!copy.days.length) return;
+  const srcIndex = src.days.findIndex((d) => d.id === a.dayId);
+  const day =
+    copy.days.find((d) => d.id === a.dayId) ??
+    copy.days.find((d) => src.days.findIndex((s) => s.id === d.id) > srcIndex) ??
+    copy.days[copy.days.length - 1];
+  const stops = day.stops;
+  let at = -1;
+  const original = src.days.find((d) => d.id === day.id)?.stops ?? [];
+  const firstReplaced = day.id === a.dayId ? original.findIndex((s) => a.replaces?.includes(s.id)) : -1;
+  if (firstReplaced >= 0) {
+    // Count the kept stops that came before the replaced one.
+    at = original.slice(0, firstReplaced).filter((s) => !drop.has(s.id)).length;
+  } else if (a.stop.startTime) {
+    at = stops.findIndex((s) => !!s.startTime && s.startTime > a.stop.startTime!);
+  } else if (day === copy.days[0]) {
+    at = 0;
+  }
+  if (at < 0 || at > stops.length) at = stops.length;
+  day.stops = [...stops.slice(0, at), { ...a.stop }, ...stops.slice(at)];
 }
 
 function daysBetween(a: string, b: string): number {
