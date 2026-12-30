@@ -1,7 +1,7 @@
 /**
  * Loads a published trip for its public page, tripfork.app/t/<slug>.
  * Works signed out: trips the app already has come from the store; others
- * are read straight from Supabase, where published trips are public.
+ * come from Supabase's public_trip(), one trip at a time.
  */
 import { useEffect, useState } from 'react';
 
@@ -35,22 +35,14 @@ export function usePublicTrip(key: string | undefined): PublicTrip {
     }
     let cancelled = false;
     (async () => {
-      const q = db
-        .from('trips')
-        .select('id, author_id, visibility, published_at, slug, forked_from_id, doc, version')
-        .eq('visibility', 'public');
-      const { data, error } = await (UUID.test(key) ? q.eq('id', key) : q.eq('slug', key)).maybeSingle();
+      // One trip by its link. Signed-out visitors can't list trips or
+      // profiles; public_trip() returns just this trip, its author and forks.
+      const { data, error } = await db.rpc('public_trip', { key });
       if (cancelled) return;
-      if (error || !data) return setRemote({ state: 'missing' });
-      const trip = ops.fromRow(data as unknown as ops.TripRow);
-      const [prof, stats] = await Promise.all([
-        db.from('profiles').select('name, handle').eq('id', trip.authorId).maybeSingle(),
-        db.rpc('fork_stats'),
-      ]);
-      if (cancelled) return;
-      const author = (prof.data as Author | null) ?? { name: 'A traveler', handle: 'traveler' };
-      const row = (stats.data as { trip_id: string; total: number }[] | null)?.find((r) => r.trip_id === trip.id);
-      setRemote({ state: 'ready', trip, author, forks: row?.total ?? 0 });
+      const res = data as { trip: ops.TripRow; author: Author; forks: number } | null;
+      if (error || !res?.trip) return setRemote({ state: 'missing' });
+      const trip = ops.fromRow(res.trip);
+      setRemote({ state: 'ready', trip, author: res.author, forks: res.forks ?? 0 });
     })();
     return () => {
       cancelled = true;

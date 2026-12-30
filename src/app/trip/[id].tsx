@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { TripMap } from '@/components/map/trip-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { ReportTrip } from '@/components/report-trip';
 import { TripCover } from '@/components/trip-card';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
@@ -16,6 +17,7 @@ import { skyLabel, toF, type DailyWeather } from '@/integrations/weather';
 import { balances, expensesFromBookings, formatMoney, settleUp } from '@/lib/costs';
 import { centroid } from '@/lib/geo';
 import type { Stop, Trip } from '@/lib/types';
+import { linkHost, safeUrl } from '@/lib/safe-url';
 import { shareLink } from '@/lib/share';
 import { weatherTips } from '@/lib/weather-advice';
 
@@ -141,6 +143,7 @@ export default function TripScreen() {
 
       {trip.votes.length > 0 ? <Votes trip={trip} interactive={isMember} /> : null}
       {isMember && trip.members.length > 1 ? <Costs trip={trip} /> : null}
+      {trip.visibility === 'public' && !isMember ? <ReportTrip tripId={trip.id} /> : null}
     </Screen>
   );
 }
@@ -240,6 +243,7 @@ function StopRow({
   const me = store.currentUserId;
   const skipping = stop.skippedBy.includes(me);
   const b = stop.booking;
+  const bookUrl = safeUrl(b.url);
   const owner = b.ownerId ? store.userName(b.ownerId) : undefined;
 
   return (
@@ -279,8 +283,8 @@ function StopRow({
 
       {interactive ? (
         <View style={styles.rowActions}>
-          {b.url && b.status !== 'booked' ? (
-            <TextAction label="Book" onPress={() => WebBrowser.openBrowserAsync(b.url!)} />
+          {bookUrl && b.status !== 'booked' ? (
+            <TextAction label={`Book on ${linkHost(bookUrl)}`} onPress={() => WebBrowser.openBrowserAsync(bookUrl)} />
           ) : null}
           {b.status === 'to_book' ? (
             <TextAction

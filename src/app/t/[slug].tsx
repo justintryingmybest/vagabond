@@ -5,6 +5,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { TripMap } from '@/components/map/trip-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { ReportTrip } from '@/components/report-trip';
 import { TripCover } from '@/components/trip-card';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
@@ -92,6 +93,7 @@ export default function PublicTripScreen() {
           </Card>
         </View>
       ))}
+      {!isOwner && !trip.members.some((m) => m.userId === store.currentUserId) ? <ReportTrip tripId={trip.id} /> : null}
     </Screen>
   );
 }

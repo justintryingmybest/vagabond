@@ -21,17 +21,19 @@ type Auth = {
   /** Browsing sample trips without an account. */
   demo: boolean;
   setDemo: (on: boolean) => void;
-  signIn: (email: string, password: string) => Promise<string | null>;
+  /** `captchaToken` comes from the Turnstile bot check when it's turned on. */
+  signIn: (email: string, password: string, captchaToken?: string | null) => Promise<string | null>;
   /** Returns an error message, or null. `needsConfirmation` when an email must be clicked first. */
   signUp: (
     email: string,
     password: string,
     name: string,
     handle: string,
+    captchaToken?: string | null,
   ) => Promise<{ error: string | null; needsConfirmation: boolean }>;
   signOut: () => Promise<void>;
   /** Email a password reset link. Returns an error message, or null. */
-  sendPasswordReset: (email: string) => Promise<string | null>;
+  sendPasswordReset: (email: string, captchaToken?: string | null) => Promise<string | null>;
   /** Set a new password for the signed-in user (after a reset link). */
   updatePassword: (password: string) => Promise<string | null>;
   /** Opened the site from a password reset link. */
@@ -69,13 +71,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       recovering,
       demo: demo || !supabase,
       setDemo: (on) => setDemo(on || !supabase),
-      signIn: async (email, password) => {
+      signIn: async (email, password, captchaToken) => {
         if (!supabase) return 'Sign-in is not set up yet.';
-        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        const { error } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+          options: { captchaToken: captchaToken ?? undefined },
+        });
         if (!error) setDemo(false);
         return error ? friendly(error.message) : null;
       },
-      signUp: async (email, password, name, handle) => {
+      signUp: async (email, password, name, handle, captchaToken) => {
         if (!supabase) return { error: 'Sign-in is not set up yet.', needsConfirmation: false };
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
@@ -83,6 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           options: {
             data: { name: name.trim(), handle: handle.trim().toLowerCase() },
             emailRedirectTo: siteUrl,
+            captchaToken: captchaToken ?? undefined,
           },
         });
         if (error) return { error: friendly(error.message), needsConfirmation: false };
@@ -93,10 +100,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await supabase?.auth.signOut();
         setDemo(!supabase);
       },
-      sendPasswordReset: async (email) => {
+      sendPasswordReset: async (email, captchaToken) => {
         if (!supabase) return 'Sign-in is not set up yet.';
         const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
           redirectTo: `${siteUrl}/reset-password`,
+          captchaToken: captchaToken ?? undefined,
         });
         return error ? friendly(error.message) : null;
       },
@@ -135,6 +143,7 @@ function friendly(msg: string): string {
   if (/password should be at least/i.test(msg)) return `Use a password of at least ${MIN_PASSWORD} characters.`;
   if (/password should contain/i.test(msg)) return 'Use a mix of letters and numbers in your password.';
   if (/rate limit|too many/i.test(msg)) return 'Too many attempts. Wait a few minutes and try again.';
+  if (/captcha/i.test(msg)) return 'The bot check didn’t go through. Try it again.';
   if (/email not confirmed/i.test(msg)) return 'Confirm your email first, using the link we sent.';
   return msg;
 }
