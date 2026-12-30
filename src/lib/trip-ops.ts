@@ -3,8 +3,9 @@
  * new Trip, so the cloud store can re-apply an edit to a fresher copy of the
  * trip when a friend saved first.
  */
+import { anchorLabel, isLockedDay } from './anchor.ts';
 import { addDays } from './dates.ts';
-import type { Booking, Trip } from './types.ts';
+import type { Booking, LatLng, Trip, TripAnchor } from './types.ts';
 
 type StopT = Trip['days'][number]['stops'][number];
 
@@ -48,10 +49,11 @@ export function addStop(t: Trip, dayId: string, stop: StopT): Trip {
   return { ...t, days: t.days.map((d) => (d.id === dayId ? { ...d, stops: [...d.stops, stop] } : d)) };
 }
 
+/** Swap two days' plans. Days holding the trip's fixed event are locked, so those swaps do nothing. */
 export function swapDays(t: Trip, dayA: string, dayB: string): Trip {
   const a = t.days.find((d) => d.id === dayA);
   const b = t.days.find((d) => d.id === dayB);
-  if (!a || !b) return t;
+  if (!a || !b || isLockedDay(a) || isLockedDay(b)) return t;
   return {
     ...t,
     days: t.days.map((d) =>
@@ -73,12 +75,26 @@ export type ForkOptions = {
   dropStopIds?: string[];
   /** Whole days to leave out. Later days move up, so the trip gets shorter. */
   dropDayIds?: string[];
+  /**
+   * The forker's own date for the trip's fixed event (their wedding day).
+   * The whole trip moves so the event lands on it; wins over startDate.
+   */
+  anchorDate?: string;
+  /** The forker's own name for the event, e.g. "Sam and Alex's wedding". */
+  anchorTitle?: string;
+  /** Plan without the fixed event: its stops are left out and nothing is locked. */
+  dropAnchor?: boolean;
 };
 
 /** A private copy of a trip for `me`. Keeps the plan, not the group's personal state. */
 export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = {}): Trip {
-  const shift = opts.startDate ? daysBetween(src.startDate, opts.startDate) : 0;
+  const anchor = opts.dropAnchor ? undefined : src.anchor;
+  let shift = opts.startDate ? daysBetween(src.startDate, opts.startDate) : 0;
+  if (anchor && opts.anchorDate) shift = daysBetween(anchor.date, opts.anchorDate);
   const drop = new Set(opts.dropStopIds ?? []);
+  if (src.anchor && opts.dropAnchor) {
+    for (const d of src.days) for (const s of d.stops) if (s.anchorId === src.anchor.id) drop.add(s.id);
+  }
   const copy: Trip = {
     ...structuredClone(src),
     id,
@@ -95,11 +111,29 @@ export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = 
     expenses: [],
   };
   const dropDays = new Set(opts.dropDayIds ?? []);
+  // The event's own day can't be skipped while the event is kept.
+  if (anchor) for (const d of src.days) if (d.date === anchor.date) dropDays.delete(d.id);
   const kept = copy.days.filter((d) => !dropDays.has(d.id));
   const days = kept.length ? kept : copy.days;
   // With days left out, the rest run on from the start date so the trip gets shorter.
   const compact = days.length < copy.days.length;
+  if (compact && anchor) {
+    // Keep the event on its date: the trip starts as many days before it as are kept before it.
+    const at = days.findIndex((d) => d.date === anchor.date);
+    if (at >= 0) copy.startDate = addDays(anchor.date, shift - at);
+  }
   if (compact) copy.endDate = addDays(copy.startDate, days.length - 1);
+  if (anchor) {
+    copy.anchor = {
+      ...structuredClone(anchor),
+      date: addDays(anchor.date, shift),
+      ...(opts.anchorTitle?.trim() ? { title: opts.anchorTitle.trim() } : {}),
+    };
+    // A guest list belongs to the original event, not the copy.
+    delete copy.anchor.sharedEventId;
+  } else {
+    delete copy.anchor;
+  }
   copy.days = days.map((d, i) => ({
     ...d,
     date: compact ? addDays(copy.startDate, i) : addDays(d.date, shift),
@@ -108,6 +142,9 @@ export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = 
       void photos;
       return {
         ...s,
+        ...(anchor && s.anchorId === anchor.id && opts.anchorTitle?.trim() && d.date === anchor.date
+          ? { title: opts.anchorTitle.trim() }
+          : {}),
         skippedBy: [],
         booking: {
           status: s.booking.status === 'not_needed' ? 'not_needed' : 'to_book',
@@ -154,28 +191,55 @@ export function uuid(): string {
 export type TripColumns = Pick<Trip, 'id' | 'authorId' | 'visibility' | 'publishedAt' | 'slug' | 'forkedFromId' | 'members'>;
 export type TripDoc = Omit<Trip, keyof TripColumns>;
 
+/** The exact details of a private fixed event's stop, kept for members. */
+type AnchorStopDetail = { title: string; notes?: string; location: LatLng };
+
 /** What only members of a trip can read (the `trip_private` table). */
 export type PrivateDoc = {
   votes: Trip['votes'];
   expenses: Trip['expenses'];
-  stops: Record<string, { skippedBy: string[]; booking: Booking }>;
+  stops: Record<string, { skippedBy: string[]; booking: Booking; anchor?: AnchorStopDetail }>;
+  /** The whole fixed event, when it's private. */
+  anchor?: TripAnchor;
 };
 
-/** The shareable plan: no votes, expenses, skips, or booking details beyond status and link. */
+/** Is the trip's fixed event hidden from people outside the trip? Private unless the author says otherwise. */
+export const anchorIsPrivate = (a: TripAnchor) => a.private !== false;
+
+/** About 10 km: enough to show the region on a map, not the venue. */
+const rough = (p: LatLng): LatLng => ({ lat: Math.round(p.lat * 10) / 10, lng: Math.round(p.lng * 10) / 10 });
+
+/** What signed-out visitors see of a private event: its kind, date, time and rough area. */
+function publicAnchor(a: TripAnchor): TripAnchor {
+  const out: TripAnchor = { id: a.id, kind: a.kind, title: anchorLabel(a.kind), date: a.date, location: rough(a.location), private: true };
+  if (a.startTime) out.startTime = a.startTime;
+  if (a.endTime) out.endTime = a.endTime;
+  if (a.area) out.area = a.area;
+  return out;
+}
+
+/** The shareable plan: no votes, expenses, skips, or booking details beyond status and link. A private event shows only its kind, date and rough area. */
 export function publicDoc(t: Trip): TripDoc {
   const { id, authorId, visibility, publishedAt, slug, forkedFromId, members, ...doc } = t;
   void [id, authorId, visibility, publishedAt, slug, forkedFromId, members];
+  const hide = doc.anchor && anchorIsPrivate(doc.anchor) ? doc.anchor : undefined;
   return {
     ...doc,
+    ...(hide ? { anchor: publicAnchor(hide) } : {}),
     votes: [],
     expenses: [],
     days: doc.days.map((d) => ({
       ...d,
-      stops: d.stops.map((s) => ({
-        ...s,
-        skippedBy: [],
-        booking: publicBooking(s.booking),
-      })),
+      ...(hide && d.date === hide.date && d.title === hide.title ? { title: anchorLabel(hide.kind) } : {}),
+      stops: d.stops.map((s) => {
+        const out: Trip['days'][number]['stops'][number] = { ...s, skippedBy: [], booking: publicBooking(s.booking) };
+        if (hide && s.anchorId === hide.id) {
+          delete out.notes;
+          out.title = anchorLabel(hide.kind);
+          out.location = rough(s.location);
+        }
+        return out;
+      }),
     })),
   };
 }
@@ -188,9 +252,16 @@ function publicBooking(b: Booking): Booking {
 }
 
 export function privateDoc(t: Trip): PrivateDoc {
+  const hide = t.anchor && anchorIsPrivate(t.anchor) ? t.anchor : undefined;
   const stops: PrivateDoc['stops'] = {};
-  for (const d of t.days) for (const s of d.stops) stops[s.id] = { skippedBy: s.skippedBy, booking: s.booking };
-  return { votes: t.votes, expenses: t.expenses, stops };
+  for (const d of t.days)
+    for (const s of d.stops) {
+      stops[s.id] = { skippedBy: s.skippedBy, booking: s.booking };
+      if (hide && s.anchorId === hide.id) {
+        stops[s.id].anchor = { title: s.title, location: s.location, ...(s.notes ? { notes: s.notes } : {}) };
+      }
+    }
+  return { votes: t.votes, expenses: t.expenses, stops, ...(hide ? { anchor: hide } : {}) };
 }
 
 export type TripRow = {
@@ -213,14 +284,22 @@ export function fromRow(r: TripRow): Trip {
   if (!members.some((m) => m.userId === r.author_id)) members.unshift({ userId: r.author_id, role: 'owner' });
   const privRow = Array.isArray(r.trip_private) ? r.trip_private[0] : r.trip_private;
   const priv = privRow?.doc ?? {};
+  // Members get the private event's real name, venue and pin back.
+  const anchor = priv.anchor ?? r.doc.anchor;
   return {
     ...r.doc,
+    ...(anchor ? { anchor } : {}),
     days: r.doc.days.map((d) => ({
       ...d,
+      ...(priv.anchor && r.doc.anchor && d.date === priv.anchor.date && d.title === anchorLabel(priv.anchor.kind)
+        ? { title: priv.anchor.title }
+        : {}),
       stops: d.stops.map((s) => {
         const p = priv.stops?.[s.id];
         return {
           ...s,
+          ...(p?.anchor ? { title: p.anchor.title, location: p.anchor.location } : {}),
+          ...(p?.anchor?.notes ? { notes: p.anchor.notes } : {}),
           skippedBy: p?.skippedBy ?? [],
           booking: p?.booking ?? publicBooking(s.booking ?? { status: 'not_needed' }),
         };

@@ -14,6 +14,9 @@ export function isOutdoor(stop: Stop): boolean {
   return stop.tags.includes('outdoors') || OUTDOOR_KINDS.has(stop.kind);
 }
 
+/** A day with part of the trip's fixed event (a wedding, a concert) never moves. */
+const locked = (d: Day) => d.stops.some((s) => !!s.anchorId);
+
 const BAD = 60; // rain chance (%) that makes outdoor plans risky
 const GOOD = 35;
 
@@ -32,8 +35,8 @@ export function weatherTips(days: Day[], weather: DayWeather[]): WeatherTip[] {
     const outdoor = day.stops.filter(isOutdoor);
     if (outdoor.length === 0) continue;
 
-    const candidate = days
-      .filter((d) => d.id !== day.id && !usedInSwap.has(d.id))
+    const candidate = (locked(day) ? [] : days)
+      .filter((d) => d.id !== day.id && !usedInSwap.has(d.id) && !locked(d))
       .map((d) => ({ d, w: byDate.get(d.date) }))
       .filter((x) => x.w && x.w.rainChance <= GOOD)
       .filter((x) => x.d.stops.filter(isOutdoor).length < outdoor.length)
@@ -52,7 +55,9 @@ export function weatherTips(days: Day[], weather: DayWeather[]): WeatherTip[] {
         kind: 'indoor',
         dayId: day.id,
         stopIds: outdoor.map((s) => s.id),
-        reason: `${w.rainChance}% chance of rain on ${day.date}. Have an indoor backup ready.`,
+        reason: locked(day)
+          ? `${w.rainChance}% chance of rain on ${day.date}, the day of your fixed event. It stays put, so pack for rain and have an indoor backup for the rest of the day.`
+          : `${w.rainChance}% chance of rain on ${day.date}. Have an indoor backup ready.`,
       });
     }
   }

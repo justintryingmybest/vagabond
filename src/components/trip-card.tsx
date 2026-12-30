@@ -6,6 +6,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Card, Gradient, Pill } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTrips } from '@/data/trip-store';
+import { anchorEmoji, anchorSummary } from '@/lib/anchor';
 import { dateRange } from '@/lib/recap';
 import type { Trip } from '@/lib/types';
 
@@ -62,6 +63,7 @@ export function TripCard({ trip, showAuthor = false }: { trip: Trip; showAuthor?
             <View style={styles.pills}>
               {trip.members.length > 1 ? <Pill label={`${trip.members.length} travelers`} /> : null}
               {toBook.length > 0 ? <Pill tone="warning" label={`${toBook.length} to book`} /> : null}
+              {trip.anchor ? <Pill tone="tint" label={`${anchorEmoji(trip.anchor.kind)} ${anchorSummary(trip.anchor)}`} /> : null}
               {trip.event ? <Pill tone="warning" label={`${trip.event.name} · ${trip.event.when}`} /> : null}
               {recent >= 5 ? <Pill tone="success" label={`Trending · ${recent} this week`} /> : null}
               {trip.publishedAt ? <Pill tone="tint" label="Published" /> : null}

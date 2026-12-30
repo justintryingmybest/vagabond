@@ -11,7 +11,7 @@ Takes about 30 minutes, most of it the email setup in step 3.
 
 ## 2. Create the tables
 
-Already done for the `tripfork` project (wuyowrwdewkrlrlgqneh) on December 30, 2026. For a new project: open **SQL Editor** and run each file in [`supabase/migrations/`](../supabase/migrations/) once, in order (`0001` to `0005`), or use `supabase db push`. Then check **Advisors > Security Advisor**: the only warnings left should be the app's own functions (`join_trip`, `trip_invite_code`, `reset_trip_invite`, `my_prefs`, `delete_my_account`, `fork_stats`, `public_trip`, `report_trip`), which are meant to be called and check permissions themselves.
+Already done for the `tripfork` project (wuyowrwdewkrlrlgqneh) on December 30, 2026, up to `0005`; `0006` (private trip events) is applied once its PR merges. For a new project: open **SQL Editor** and run each file in [`supabase/migrations/`](../supabase/migrations/) once, in order (`0001` to `0006`), or use `supabase db push`. Then check **Advisors > Security Advisor**: the only warnings left should be the app's own functions (`join_trip`, `trip_invite_code`, `reset_trip_invite`, `my_prefs`, `delete_my_account`, `fork_stats`, `public_trip`, `report_trip`), which are meant to be called and check permissions themselves.
 
 ## 3. Sign-in and security settings
 

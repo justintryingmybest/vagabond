@@ -3,10 +3,11 @@
  * Pure functions: the Plan screen fetches candidates and weather, this module
  * ranks and arranges them.
  */
+import { anchorLabel, eventDate, placeAnchor } from './anchor.ts';
 import { addDays } from './dates.ts';
 import { type RankedLodging } from './lodging.ts';
 import { type Area, distanceKm, inAnyArea } from './geo.ts';
-import type { Day, Interest, LatLng, Stop, Trip } from './types.ts';
+import type { Day, Interest, LatLng, Stop, Trip, TripAnchor } from './types.ts';
 import { type DayWeather, weatherTips } from './weather-advice.ts';
 
 export type Candidate = {
@@ -62,7 +63,16 @@ export type ProposalInput = {
   country: string;
   /** Already ranked for the traveler; the first one is suggested. */
   lodging?: RankedLodging[];
+  /**
+   * The fixed event the trip is built around. Its date must be one of the
+   * trip's dates. It's placed on its day and locked; the open days are
+   * filled starting with places closest to it.
+   */
+  anchor?: TripAnchor;
 };
+
+/** Other stops on the event's own day, so the day stays about the event. */
+const EVENT_DAY_STOPS = 1;
 
 const STOPS_PER_DAY = 3;
 /** A fork this week counts as much as five older ones. */
@@ -143,8 +153,12 @@ export function proposeItineraries(input: ProposalInput): Proposal[] {
         title: `Top-rated ${input.areaLabel}`,
         destination: input.destination,
         country: input.country,
-        blurb: `The highest-rated spots for ${listInterests(input.interests)}, grouped so each day stays in one part of the map.`,
-        days: arrange(ranked.slice(0, input.dayCount * STOPS_PER_DAY), dates, 'tr'),
+        blurb: input.anchor
+          ? `The highest-rated spots for ${listInterests(input.interests)}, closest to it on the days nearest it.`
+          : `The highest-rated spots for ${listInterests(input.interests)}, grouped so each day stays in one part of the map.`,
+        days: input.anchor
+          ? arrangeAround(ranked.slice(0, input.dayCount * STOPS_PER_DAY), dates, input.anchor, 'tr')
+          : arrange(ranked.slice(0, input.dayCount * STOPS_PER_DAY), dates, 'tr'),
         weatherAdjusted: false,
       }),
     );
@@ -182,6 +196,22 @@ export function proposeItineraries(input: ProposalInput): Proposal[] {
   return out;
 }
 
+/**
+ * Days nearest the event get the places nearest the event, so the trip
+ * starts close by and spreads out the further it gets from the event.
+ */
+function arrangeAround(cands: Candidate[], dates: string[], a: TripAnchor, prefix: string): Day[] {
+  const near = [...cands].sort((x, y) => distanceKm(x.location, a.location) - distanceKm(y.location, a.location));
+  const at = Math.max(0, dates.indexOf(a.date));
+  const order = dates.map((_, i) => i).sort((x, y) => Math.abs(x - at) - Math.abs(y - at) || x - y);
+  const per = Math.max(1, Math.ceil(near.length / dates.length));
+  const out: Day[] = dates.map((date, i) => ({ id: `p-${prefix}-${i}`, date, stops: [] }));
+  order.forEach((dayIndex, rank) => {
+    out[dayIndex].stops = near.slice(rank * per, rank * per + per).map((c, n) => toStop(c, `${prefix}-${dayIndex}-${n}`));
+  });
+  return out;
+}
+
 /** Group candidates into days by longitude so each day is geographically tight. */
 function arrange(cands: Candidate[], dates: string[], prefix: string): Day[] {
   const sorted = [...cands].sort((a, b) => a.location.lng - b.location.lng);
@@ -196,6 +226,32 @@ function arrange(cands: Candidate[], dates: string[], prefix: string): Day[] {
 /** Apply weather swaps so outdoor-heavy days land on drier dates. */
 function finish(input: ProposalInput, p: Proposal): Proposal {
   p = { ...p, stay: input.lodging?.[0] };
+  const a = input.anchor;
+  if (a) {
+    // The event day keeps the event and the extra stop nearest to it.
+    const days = p.days.map((d) =>
+      d.date !== a.date
+        ? d
+        : {
+            ...d,
+            // No tours on the event day, and no set times that could clash with it.
+            stops: d.stops
+              .filter((s) => s.kind !== 'excursion' && s.kind !== 'flight')
+              .sort((x, y) => distanceKm(x.location, a.location) - distanceKm(y.location, a.location))
+              .slice(0, EVENT_DAY_STOPS)
+              .map((s) => {
+                const free = { ...s };
+                delete free.startTime;
+                return free;
+              }),
+          },
+    );
+    p = {
+      ...p,
+      days: placeAnchor(days, a),
+      blurb: `Built around your ${anchorLabel(a.kind).toLowerCase()} on ${eventDate(a.date)}${a.startTime ? ` at ${a.startTime}` : ''}, which stays locked. ${p.blurb}`,
+    };
+  }
   if (!input.weather) return p;
   let days = p.days;
   let adjusted = false;

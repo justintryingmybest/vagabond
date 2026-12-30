@@ -17,8 +17,10 @@ import { addDays, isIsoDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/costs';
 import { type Area, centroid, inAnyArea } from '@/lib/geo';
 import { rankLodging } from '@/lib/lodging';
+import { ANCHOR_KINDS, anchorLabel, datesAround } from '@/lib/anchor';
 import { type Proposal, proposeItineraries } from '@/lib/propose';
-import type { Interest, LatLng } from '@/lib/types';
+import { uuid } from '@/lib/trip-ops';
+import type { AnchorKind, Interest, LatLng, TripAnchor } from '@/lib/types';
 
 const INTERESTS: Interest[] = [
   'history',
@@ -69,6 +71,18 @@ export default function PlanScreen() {
   const [group, setGroup] = useState('all');
   const [showAll, setShowAll] = useState(false);
 
+  // "What's this trip built around?": a fixed event the plan grows around.
+  const [eventKind, setEventKind] = useState<AnchorKind | null>(null);
+  const [eventTitle, setEventTitle] = useState('');
+  const [eventDate, setEventDate] = useState(addDays(new Date().toISOString().slice(0, 10), 60));
+  const [eventTime, setEventTime] = useState('');
+  const [eventArea, setEventArea] = useState('');
+  const [eventPin, setEventPin] = useState<LatLng | null>(null);
+  const [placingPin, setPlacingPin] = useState(false);
+  const [eventPrivate, setEventPrivate] = useState(true);
+  const [daysBefore, setDaysBefore] = useState(2);
+  const [daysAfter, setDaysAfter] = useState(2);
+
   const drawing = draft !== null;
   const shown = proposals?.find((p) => p.id === selected);
 
@@ -82,6 +96,10 @@ export default function PlanScreen() {
       })),
     [shown],
   );
+  const showPin = eventKind && eventPin && !shown;
+  const mapMarkers = showPin
+    ? [...markers, { id: 'event-pin', location: eventPin, label: '★', title: eventTitle || anchorLabel(eventKind) }]
+    : markers;
 
   function finishArea() {
     if (!draft || draft.length < 3) return;
@@ -90,16 +108,40 @@ export default function PlanScreen() {
     setProposals(null);
   }
 
+  /** The event as entered, or a message saying what's missing. */
+  function readAnchor(): TripAnchor | string | undefined {
+    if (!eventKind) return undefined;
+    if (!isIsoDate(eventDate)) return `Enter the ${anchorLabel(eventKind).toLowerCase()}’s date as YYYY-MM-DD.`;
+    if (eventTime && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(eventTime)) return 'Enter the start time as HH:MM, for example 16:00.';
+    if (!eventPin) return 'Tap “Drop a pin”, then tap the map where it is.';
+    return {
+      id: uuid(),
+      kind: eventKind,
+      title: eventTitle.trim().slice(0, 120) || anchorLabel(eventKind),
+      date: eventDate,
+      ...(eventTime ? { startTime: eventTime.padStart(5, '0') } : {}),
+      location: eventPin,
+      ...(eventArea.trim() ? { area: eventArea.trim().slice(0, 80) } : {}),
+      private: eventPrivate,
+    };
+  }
+
   async function suggest() {
-    if (areas.length === 0) return setError('Draw at least one area on the map first.');
-    if (!isIsoDate(startDate)) return setError('Enter the start date as YYYY-MM-DD.');
+    const anchor = readAnchor();
+    if (typeof anchor === 'string') return setError(anchor);
+    // With an event and no drawn areas, look around the event.
+    const zone = anchor ? [aroundPin(anchor.location)] : [];
+    const useAreas = areas.length ? areas : zone;
+    if (useAreas.length === 0) return setError('Draw at least one area on the map first, or add what the trip is built around.');
+    if (!anchor && !isIsoDate(startDate)) return setError('Enter the start date as YYYY-MM-DD.');
     setError(null);
     setBusy(true);
-    const center = centroid(areas.flatMap((a) => a.points));
-    const label = areas.length === 1 ? 'in your area' : `across ${areas.length} areas`;
-    const dates = Array.from({ length: dayCount }, (_, i) => addDays(startDate, i));
+    const span = anchor ? datesAround(anchor.date, daysBefore, daysAfter) : { startDate, dayCount };
+    const center = centroid(useAreas.flatMap((a) => a.points));
+    const label = anchor && !areas.length ? `near your ${anchorLabel(anchor.kind).toLowerCase()}` : useAreas.length === 1 ? 'in your area' : `across ${useAreas.length} areas`;
+    const dates = Array.from({ length: span.dayCount }, (_, i) => addDays(span.startDate, i));
     const perArea = await Promise.all(
-      areas.map(async (a) => {
+      useAreas.map(async (a) => {
         const c = centroid(a.points);
         const [p, e] = await Promise.all([places.search('', c, interests), excursions.search('', c, interests)]);
         return { p, e };
@@ -111,12 +153,13 @@ export default function PlanScreen() {
     ]);
     const published = store.trips.filter((t) => t.visibility === 'public' && t.publishedAt);
     const known = published.find((t) =>
-      t.days.some((d) => d.stops.some((s) => inAnyArea(s.location, areas))),
+      t.days.some((d) => d.stops.some((s) => inAnyArea(s.location, useAreas))),
     );
     const result = proposeItineraries({
-      areas,
-      startDate,
-      dayCount,
+      areas: useAreas,
+      startDate: span.startDate,
+      dayCount: span.dayCount,
+      ...(anchor ? { anchor } : {}),
       interests,
       publishedTrips: published,
       forkCounts: store.forkCounts,
@@ -149,7 +192,7 @@ export default function PlanScreen() {
       ),
       weather,
       areaLabel: label,
-      destination: known?.destination ?? 'Your drawn area',
+      destination: known?.destination ?? (anchor?.area || 'Your drawn area'),
       country: known?.country ?? '',
     });
     const seen = new Set<string>();
@@ -181,7 +224,10 @@ export default function PlanScreen() {
   }
 
   function create(p: Proposal) {
+    const anchorStop = p.days.flatMap((d) => d.stops).find((s) => s.anchorId);
+    const anchor = anchorStop ? readAnchor() : undefined;
     const id = store.addTrip({
+      ...(anchor && typeof anchor !== 'string' ? { anchor: { ...anchor, id: anchorStop!.anchorId! } } : {}),
       title: p.source === 'forked' ? `${p.title} (my version)` : p.title,
       destination: p.destination,
       country: p.country,
@@ -199,14 +245,131 @@ export default function PlanScreen() {
 
   return (
     <Screen title="Plan" subtitle="Draw the places you want to go, then pick dates. We'll suggest itineraries.">
+      <SectionTitle>What’s this trip built around?</SectionTitle>
+      <View style={[styles.row, styles.wrap, styles.flush]}>
+        <Pressable accessibilityRole="radio" accessibilityState={{ checked: !eventKind }} onPress={() => setEventKind(null)}>
+          <Pill label="Nothing fixed" tone={eventKind ? 'neutral' : 'tint'} />
+        </Pressable>
+        {ANCHOR_KINDS.map((k) => (
+          <Pressable
+            key={k.kind}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: eventKind === k.kind }}
+            onPress={() => {
+              setEventKind(k.kind);
+              setProposals(null);
+            }}>
+            <Pill label={`${k.emoji} ${k.label}`} tone={eventKind === k.kind ? 'tint' : 'neutral'} />
+          </Pressable>
+        ))}
+      </View>
+      {eventKind ? (
+        <Card style={styles.eventCard}>
+          <TextInput
+            value={eventTitle}
+            onChangeText={setEventTitle}
+            placeholder={`Name, e.g. ${eventKind === 'wedding' ? 'Sam and Alex’s wedding' : 'what it is'}`}
+            placeholderTextColor={theme.textSecondary}
+            maxLength={120}
+            accessibilityLabel="Event name"
+            style={[styles.input, styles.wide, { color: theme.text, borderColor: theme.border }]}
+          />
+          <View style={[styles.row, styles.between]}>
+            <ThemedText type="small">Date</ThemedText>
+            <TextInput
+              value={eventDate}
+              onChangeText={setEventDate}
+              placeholder="YYYY-MM-DD"
+              placeholderTextColor={theme.textSecondary}
+              inputMode="numeric"
+              accessibilityLabel="Event date"
+              style={[styles.input, { color: theme.text, borderColor: theme.border }]}
+            />
+          </View>
+          <View style={[styles.row, styles.between]}>
+            <ThemedText type="small">Starts at</ThemedText>
+            <TextInput
+              value={eventTime}
+              onChangeText={setEventTime}
+              placeholder="HH:MM"
+              placeholderTextColor={theme.textSecondary}
+              inputMode="numeric"
+              accessibilityLabel="Event start time"
+              style={[styles.input, { color: theme.text, borderColor: theme.border }]}
+            />
+          </View>
+          <TextInput
+            value={eventArea}
+            onChangeText={setEventArea}
+            placeholder="Town or area, e.g. Lake Como, Italy"
+            placeholderTextColor={theme.textSecondary}
+            maxLength={80}
+            accessibilityLabel="Event town or area"
+            style={[styles.input, styles.wide, { color: theme.text, borderColor: theme.border }]}
+          />
+          <View style={[styles.row, styles.between]}>
+            <ThemedText type="small" style={styles.flexText}>
+              {placingPin ? 'Tap the map where it is.' : eventPin ? 'Pinned on the map ★' : 'Where is it?'}
+            </ThemedText>
+            <Button
+              variant="secondary"
+              label={eventPin ? 'Move pin' : 'Drop a pin'}
+              onPress={() => {
+                setDraft(null);
+                setPlacingPin(true);
+              }}
+            />
+          </View>
+          <View style={[styles.row, styles.between]}>
+            <ThemedText type="small">Days before</ThemedText>
+            <View style={styles.row}>
+              <Stepper label="−" name="Fewer days before" onPress={() => setDaysBefore((n) => Math.max(0, n - 1))} />
+              <ThemedText type="smallBold" style={styles.count}>{daysBefore}</ThemedText>
+              <Stepper label="+" name="More days before" onPress={() => setDaysBefore((n) => Math.min(10, n + 1))} />
+            </View>
+          </View>
+          <View style={[styles.row, styles.between]}>
+            <ThemedText type="small">Days after</ThemedText>
+            <View style={styles.row}>
+              <Stepper label="−" name="Fewer days after" onPress={() => setDaysAfter((n) => Math.max(0, n - 1))} />
+              <ThemedText type="smallBold" style={styles.count}>{daysAfter}</ThemedText>
+              <Stepper label="+" name="More days after" onPress={() => setDaysAfter((n) => Math.min(10, n + 1))} />
+            </View>
+          </View>
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: eventPrivate }}
+            onPress={() => setEventPrivate((v) => !v)}
+            style={[styles.row, styles.between]}>
+            <ThemedText type="small" style={styles.flexText}>
+              Keep its name and exact place private if I share the trip
+            </ThemedText>
+            <Pill label={eventPrivate ? 'Private' : 'Shown'} tone={eventPrivate ? 'tint' : 'neutral'} />
+          </Pressable>
+          <ThemedText type="small" themeColor="textSecondary">
+            It stays locked on its date and time. Suggestions fill the days around it, starting nearby. Drawing areas is optional.
+          </ThemedText>
+        </Card>
+      ) : null}
+
       <View style={styles.mapWrap}>
         <TripMap
           height={340}
           areas={areas}
           draft={draft ?? []}
-          markers={markers}
+          markers={mapMarkers}
           showRoute={markers.length > 1}
-          onPress={drawing ? (p) => setDraft((d) => [...(d ?? []), p]) : undefined}
+          onPress={
+            placingPin
+              ? (p) => {
+                  setEventPin(p);
+                  setPlacingPin(false);
+                  setProposals(null);
+                }
+              : drawing
+                ? (p) => setDraft((d) => [...(d ?? []), p])
+                : undefined
+          }
           initialCenter={{ lat: 38.72, lng: -9.14 }}
           initialZoom={10}
         />
@@ -226,7 +389,13 @@ export default function PlanScreen() {
             <Button variant="secondary" label="Cancel" onPress={() => setDraft(null)} />
           </>
         ) : (
-          <Button label={areas.length ? 'Draw another area' : 'Draw an area'} onPress={() => setDraft([])} />
+          <Button
+            label={areas.length ? 'Draw another area' : 'Draw an area'}
+            onPress={() => {
+              setPlacingPin(false);
+              setDraft([]);
+            }}
+          />
         )}
       </View>
 
@@ -248,31 +417,35 @@ export default function PlanScreen() {
         </View>
       ) : null}
 
-      <SectionTitle>When and how long</SectionTitle>
-      <Card>
-        <View style={[styles.row, styles.between]}>
-          <ThemedText type="small">Start date</ThemedText>
-          <TextInput
-            id="start-date"
-            value={startDate}
-            onChangeText={setStartDate}
-            placeholder="YYYY-MM-DD"
-            placeholderTextColor={theme.textSecondary}
-            inputMode="numeric"
-            style={[styles.input, { color: theme.text, borderColor: theme.border }]}
-          />
-        </View>
-        <View style={[styles.row, styles.between]}>
-          <ThemedText type="small">Length</ThemedText>
-          <View style={styles.row}>
-            <Stepper label="−" onPress={() => setDayCount((n) => Math.max(1, n - 1))} />
-            <ThemedText type="smallBold" style={styles.count}>
-              {dayCount} {dayCount === 1 ? 'day' : 'days'}
-            </ThemedText>
-            <Stepper label="+" onPress={() => setDayCount((n) => Math.min(14, n + 1))} />
-          </View>
-        </View>
-      </Card>
+      {eventKind ? null : (
+        <>
+          <SectionTitle>When and how long</SectionTitle>
+          <Card>
+            <View style={[styles.row, styles.between]}>
+              <ThemedText type="small">Start date</ThemedText>
+              <TextInput
+                id="start-date"
+                value={startDate}
+                onChangeText={setStartDate}
+                placeholder="YYYY-MM-DD"
+                placeholderTextColor={theme.textSecondary}
+                inputMode="numeric"
+                style={[styles.input, { color: theme.text, borderColor: theme.border }]}
+              />
+            </View>
+            <View style={[styles.row, styles.between]}>
+              <ThemedText type="small">Length</ThemedText>
+              <View style={styles.row}>
+                <Stepper label="−" onPress={() => setDayCount((n) => Math.max(1, n - 1))} />
+                <ThemedText type="smallBold" style={styles.count}>
+                  {dayCount} {dayCount === 1 ? 'day' : 'days'}
+                </ThemedText>
+                <Stepper label="+" onPress={() => setDayCount((n) => Math.min(14, n + 1))} />
+              </View>
+            </View>
+          </Card>
+        </>
+      )}
 
       <SectionTitle>Interests</SectionTitle>
       <View style={[styles.row, styles.wrap]}>
@@ -445,12 +618,27 @@ function ExploreSection({
   );
 }
 
-function Stepper({ label, onPress }: { label: string; onPress: () => void }) {
+/** A square about 30 km across around the event, for when no areas are drawn. */
+function aroundPin(p: LatLng): Area {
+  const d = 0.15;
+  return {
+    id: 'event-area',
+    name: 'Around the event',
+    points: [
+      { lat: p.lat - d, lng: p.lng - d },
+      { lat: p.lat - d, lng: p.lng + d },
+      { lat: p.lat + d, lng: p.lng + d },
+      { lat: p.lat + d, lng: p.lng - d },
+    ],
+  };
+}
+
+function Stepper({ label, name, onPress }: { label: string; name?: string; onPress: () => void }) {
   const theme = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label === '+' ? 'More days' : 'Fewer days'}
+      accessibilityLabel={name ?? (label === '+' ? 'More days' : 'Fewer days')}
       onPress={onPress}
       style={[styles.stepper, { borderColor: theme.border }]}>
       <ThemedText type="smallBold">{label}</ThemedText>
@@ -497,6 +685,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   count: { minWidth: 64, textAlign: 'center' },
+  flush: { marginTop: 0 },
+  eventCard: { marginTop: Spacing.three },
+  wide: { minWidth: 0, alignSelf: 'stretch' },
+  flexText: { flex: 1 },
   cta: { marginTop: Spacing.four, gap: Spacing.two },
   stay: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.two, gap: 2 },
   proposal: { marginBottom: Spacing.three, borderWidth: 1, borderColor: 'transparent' },
