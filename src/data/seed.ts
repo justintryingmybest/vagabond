@@ -3,7 +3,9 @@
  */
 import type { Stop, Trip, User } from '@/lib/types';
 
+import { californiaTrip } from './examples/california';
 import { croatiaTrip, justin } from './examples/croatia';
+import { germanyTrip } from './examples/germany';
 
 export const CURRENT_USER_ID = 'u-me';
 
@@ -28,6 +30,8 @@ const stop = (s: Partial<Stop> & Pick<Stop, 'id' | 'title' | 'kind' | 'location'
 export const seedTrips: Trip[] = [
   // Real trips shared by travelers (src/data/examples/).
   croatiaTrip,
+  germanyTrip,
+  californiaTrip,
   {
     id: 't-lisbon',
     title: 'Lisbon long weekend',
