@@ -380,3 +380,33 @@ grant execute on function fork_stats() to anon, authenticated;
 
 -- Live updates while friends plan together.
 alter publication supabase_realtime add table trips, trip_members, trip_private;
+
+-- API access --------------------------------------------------------------
+-- New Supabase projects don't give the API roles access to new tables or
+-- functions, so grant exactly what the app needs. Row-level security above
+-- still decides which rows each person can touch.
+revoke all on profiles, trips, trip_private, trip_members, trip_invites from anon, authenticated;
+grant all on profiles, trips, trip_private, trip_members, trip_invites to service_role;
+
+grant select (id, handle, name) on profiles to authenticated;
+grant update (handle, name, prefs) on profiles to authenticated;
+grant select on trips to anon;
+grant select, insert, update, delete on trips to authenticated;
+grant select, delete on trip_members to authenticated;
+grant select, update on trip_private to authenticated;
+-- trip_invites: no direct access; use trip_invite_code() and join_trip().
+
+-- Helpers that row-level security and the triggers call on the caller's behalf.
+revoke execute on all functions in schema public from public;
+grant execute on function is_trip_member(uuid) to anon, authenticated;
+grant execute on function can_edit_trip(uuid) to authenticated;
+grant execute on function can_see_profile(uuid) to authenticated;
+grant execute on function public_trip_doc(jsonb) to authenticated;
+grant execute on function fork_stats() to anon, authenticated;
+grant execute on function join_trip(text) to authenticated;
+grant execute on function save_trip(uuid, int, jsonb, jsonb, boolean, trip_visibility, timestamptz) to authenticated;
+grant execute on function trip_invite_code(uuid) to authenticated;
+grant execute on function reset_trip_invite(uuid) to authenticated;
+grant execute on function my_prefs() to authenticated;
+grant execute on function delete_my_account() to authenticated;
+grant execute on all functions in schema public to service_role;
