@@ -1,10 +1,21 @@
 /**
  * The route video: a 9:16 clip where a dot travels the trip's route stop by
- * stop, cutting to the traveler's photo at each highlight, then an end card
+ * stop, cutting to the traveler's photos and video clips at each highlight, then an end card
  * with the fork link. Drawn on a canvas and recorded in the browser, as MP4
  * where the browser can (Safari, recent Chrome), otherwise WebM.
  */
-import { recapStats, routeStops, sceneAt, pickHighlights, projectRoute, videoTimeline, type Point, dateRange } from './recap';
+import {
+  assignMedia,
+  clipHold,
+  dateRange,
+  photoHold,
+  projectRoute,
+  recapStats,
+  routeStops,
+  sceneAt,
+  videoTimeline,
+  type Point,
+} from './recap';
 import {
   ACCENT,
   H,
@@ -19,7 +30,8 @@ import {
   drawLogo,
   fitText,
   font,
-  loadImage,
+  loadPhotoScaled,
+  type CoverSource,
   roundRect,
   text,
   wrap,
@@ -30,7 +42,7 @@ export type VideoInput = {
   trip: Trip;
   handle: string;
   link: string;
-  /** Photos in route order, one per highlight stop. */
+  /** Photos and video clips in trip order, spread over the route's stops. */
   photos: Blob[];
   /** Slower, with longer holds, for talking over it in TikTok or Reels. */
   voiceOver: boolean;
@@ -39,7 +51,8 @@ export type VideoInput = {
 
 export type VideoResult = { blob: Blob; ext: 'mp4' | 'webm'; seconds: number };
 
-export const MAX_VIDEO_PHOTOS = 6;
+/** Photos and clips the route video takes. */
+export const MAX_VIDEO_PHOTOS = 15;
 
 export const videoSupported =
   typeof window !== 'undefined' &&
@@ -66,9 +79,21 @@ function pickMime(): { mime: string; ext: 'mp4' | 'webm' } | null {
 export async function prepareVideo(input: Omit<VideoInput, 'onProgress'>) {
   const { trip } = input;
   const stops = routeStops(trip);
-  const photos = (await Promise.all(input.photos.slice(0, MAX_VIDEO_PHOTOS).map(loadImage))).filter(Boolean) as HTMLImageElement[];
-  const hi = pickHighlights(stops.length, MAX_VIDEO_PHOTOS);
-  const scenes = videoTimeline(hi.length, input.voiceOver);
+  const media = (await Promise.all(input.photos.slice(0, MAX_VIDEO_PHOTOS).map(loadMedia))).filter(Boolean) as Media[];
+  const { highlights: hi, groups } = assignMedia(stops.length, media.length);
+  // Each highlight stays up for the sum of its media: photos hold, clips play.
+  const slots = groups.map((g) => {
+    let t = 0;
+    return g.map((m) => {
+      const item = media[m];
+      const dur = item.kind === 'clip' ? clipHold(item.el.duration, input.voiceOver) : photoHold(media.length, input.voiceOver);
+      const slot = { item, start: t, dur };
+      t += dur;
+      return slot;
+    });
+  });
+  const holds = slots.map((g) => (g.length ? g.reduce((n, x) => n + x.dur, 0) : photoHold(hi.length, input.voiceOver)));
+  const scenes = videoTimeline(holds, input.voiceOver);
   const total = scenes[scenes.length - 1].end;
   const stats = recapStats(trip);
   const dayOf = new Map<string, number>();
@@ -129,18 +154,21 @@ export async function prepareVideo(input: Omit<VideoInput, 'onProgress'>) {
       ctx.stroke();
     }
 
-    // The photo for this stop, flicking in.
+    // The photo or clip for this moment at this stop, flicking in.
     const stop = stops[stopIdx];
-    const photo = scene.kind === 'stop' ? photos[scene.at] : undefined;
-    if (photo) {
-      const q = Math.min(1, (t - scene.start) / 0.35);
+    const slot = scene.kind === 'stop' ? slots[scene.at]?.find((x) => t - scene.start < x.start + x.dur) : undefined;
+    syncClips(media, slot?.item, slot ? t - scene.start - slot.start : 0);
+    const photo: CoverSource | undefined = slot?.item.el;
+    if (photo && slot) {
+      const since = t - scene.start - slot.start;
+      const q = Math.min(1, since / 0.35);
       ctx.save();
       ctx.globalAlpha = q;
-      const z = 1.08 - 0.08 * ease(Math.min(1, (t - scene.start) / 0.6));
+      const z = slot.item.kind === 'clip' ? 1 : 1.08 - 0.08 * ease(Math.min(1, since / 0.6));
       drawCover(ctx, photo, (W - W * z) / 2, (H - H * z) / 2, W * z, H * z, 0);
       const g = ctx.createLinearGradient(0, H * 0.55, 0, H);
-      g.addColorStop(0, 'rgba(11,18,32,0)');
-      g.addColorStop(1, 'rgba(11,18,32,0.8)');
+      g.addColorStop(0, 'rgba(20,20,43,0)');
+      g.addColorStop(1, 'rgba(20,20,43,0.8)');
       ctx.fillStyle = g;
       ctx.fillRect(0, H * 0.55, W, H * 0.45);
       ctx.restore();
@@ -172,7 +200,7 @@ export async function prepareVideo(input: Omit<VideoInput, 'onProgress'>) {
       const lines = wrap(ctx, trip.title, W - 160, font(104, 800), 3);
       const boxH = lines.length * 112 + 120;
       const top = H - 300 - boxH + (1 - r) * 30;
-      ctx.fillStyle = 'rgba(11,18,32,0.78)';
+      ctx.fillStyle = 'rgba(20,20,43,0.78)';
       roundRect(ctx, 40, top, W - 80, boxH, 36);
       ctx.fill();
       lines.forEach((l, i) => text(ctx, l, 80, top + 120 + i * 112, { size: 104, weight: 800, color: WHITE }));
@@ -208,7 +236,8 @@ export async function prepareVideo(input: Omit<VideoInput, 'onProgress'>) {
     drawLogo(ctx, W - 56 - ctx.measureText('TripFork').width - 66, H - 110, 52);
   };
 
-  return { draw, total };
+  const release = () => media.forEach((m) => m.kind === 'clip' && (m.el.pause(), URL.revokeObjectURL(m.el.src)));
+  return { draw, total, release };
 }
 
 /** Records the video in real time (about as long as the video itself). */
@@ -216,7 +245,7 @@ export async function renderRouteVideo(input: VideoInput): Promise<VideoResult |
   if (!videoSupported) return null;
   const type = pickMime();
   if (!type) return null;
-  const { draw, total } = await prepareVideo(input);
+  const { draw, total, release } = await prepareVideo(input);
   const canvas = document.createElement('canvas');
   canvas.width = OUT_W;
   canvas.height = OUT_H;
@@ -246,6 +275,7 @@ export async function renderRouteVideo(input: VideoInput): Promise<VideoResult |
   rec.stop();
   stream.getTracks().forEach((tr) => tr.stop());
   await done;
+  release();
   return { blob: new Blob(chunks, { type: type.mime.split(';')[0] }), ext: type.ext, seconds: Math.round(total) };
 }
 
@@ -270,6 +300,56 @@ export async function shareVideo(result: VideoResult, filename: string): Promise
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
   return result.ext === 'mp4' ? 'Video saved.' : 'Video saved as WebM. Safari on iPhone saves MP4, which every app accepts.';
+}
+
+// Photos and clips -------------------------------------------------------------
+
+type Media = { kind: 'photo'; el: HTMLCanvasElement } | { kind: 'clip'; el: HTMLVideoElement };
+
+async function loadMedia(blob: Blob): Promise<Media | null> {
+  if (blob.type.startsWith('video/')) {
+    const el = await loadClip(blob);
+    return el ? { kind: 'clip', el } : null;
+  }
+  const el = await loadPhotoScaled(blob);
+  return el ? { kind: 'photo', el } : null;
+}
+
+/** A muted, inline video ready at its first frame, so a cut to it never shows black. */
+function loadClip(blob: Blob): Promise<HTMLVideoElement | null> {
+  return new Promise((resolve) => {
+    const el = document.createElement('video');
+    el.muted = true;
+    el.playsInline = true;
+    el.preload = 'auto';
+    el.crossOrigin = 'anonymous';
+    const fail = () => resolve(null);
+    el.onerror = fail;
+    el.onloadeddata = () => {
+      el.onseeked = () => resolve(el);
+      el.currentTime = 0.01;
+    };
+    setTimeout(() => resolve(el.readyState >= 2 ? el : null), 8000);
+    el.src = URL.createObjectURL(blob);
+  });
+}
+
+/** Plays the clip on screen from `at` seconds in, and pauses every other clip. */
+function syncClips(media: Media[], active: Media | undefined, at: number) {
+  for (const m of media) {
+    if (m.kind !== 'clip') continue;
+    const v = m.el;
+    if (m !== active) {
+      if (!v.paused) v.pause();
+      continue;
+    }
+    if (v.paused) {
+      if (Math.abs(v.currentTime - at) > 0.05) v.currentTime = at;
+      v.play().catch(() => undefined);
+    } else if (Math.abs(v.currentTime - at) > 0.4) {
+      v.currentTime = at;
+    }
+  }
 }
 
 // Route geometry --------------------------------------------------------------
@@ -330,7 +410,7 @@ function pointAt(dense: { x: number; y: number; d: number }[], len: number): Poi
 
 /** A small route inset over a photo, so viewers keep their place. */
 function miniRoute(ctx: CanvasRenderingContext2D, pts: Point[], len: number, x: number, y: number, w: number, h: number) {
-  ctx.fillStyle = 'rgba(11,18,32,0.6)';
+  ctx.fillStyle = 'rgba(20,20,43,0.6)';
   roundRect(ctx, x, y, w, h, 24);
   ctx.fill();
   if (pts.length < 2) return;
