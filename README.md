@@ -38,6 +38,21 @@ npm test           # cost splitting, geometry, weather tips, proposals
 npm run typecheck
 ```
 
+## Website (beta)
+
+Every push to `main` builds the web app and publishes it to GitHub Pages (`.github/workflows/deploy-web.yml`). Free, no extra accounts.
+
+- Default address: https://justintryingmybest.github.io/vagabond/
+- One-time setup: repo **Settings > Pages > Build and deployment > Source: GitHub Actions**, then re-run the "Deploy website" workflow.
+
+Custom domain (e.g. one bought on GoDaddy):
+
+1. In GoDaddy, open the domain's **DNS** page. Delete the default `@` A record ("Parked") and add four A records for `@`: `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`. Change the `www` CNAME to `justintryingmybest.github.io`.
+2. In the repo, add an Actions variable `CUSTOM_DOMAIN` set to the bare domain (Settings > Secrets and variables > Actions > Variables). The build then serves from the domain root and writes the `CNAME` file.
+3. In Settings > Pages, enter the same domain, wait for the DNS check, and tick **Enforce HTTPS**.
+
+The site still runs on sample data kept in the browser's memory, so a refresh resets it and testers don't see each other's changes until sign-in and Supabase sync land.
+
 ## Layout
 
 | Path | What's there |
