@@ -13,7 +13,9 @@ import { tripLink, useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { MAX_STORY_PHOTOS, recapSupported, renderRecap, saveImage, shareImage } from '@/lib/recap-image';
 import { MAX_VIDEO_PHOTOS, renderRouteVideo, shareVideo, videoSupported, type VideoResult } from '@/lib/recap-video';
-import { tripPhotos } from '@/lib/photos';
+import { photoSrc, tripPhotos } from '@/lib/photos';
+import { PAGE_RECAP_PHOTOS, recapPhotoPaths } from '@/lib/recap';
+import type { Trip } from '@/lib/types';
 import { shareLink } from '@/lib/share';
 
 type Kind = 'story' | 'sticker' | 'video';
@@ -208,6 +210,10 @@ export default function RecapScreen() {
             )}
           </View>
 
+          {trip.authorId === store.currentUserId ? (
+            <PageRecapSettings trip={trip} onChange={(recap) => store.setRecap(trip.id, recap)} />
+          ) : null}
+
           <SectionTitle>Options</SectionTitle>
           <Card>
             {kind !== 'sticker' ? (
@@ -298,6 +304,92 @@ export default function RecapScreen() {
   );
 }
 
+/** What visitors see at the top of the trip page: which photos, which version first, or none. Author only. */
+function PageRecapSettings({ trip, onChange }: { trip: Trip; onChange: (recap: NonNullable<Trip['recap']>) => void }) {
+  const theme = useTheme();
+  const settings = trip.recap ?? {};
+  const all = tripPhotos(trip, '').map((p) => p.src).filter((p, i, a) => a.indexOf(p) === i);
+  const chosen = new Set(recapPhotoPaths(trip));
+  const toggle = (path: string) => {
+    const next = new Set(chosen);
+    if (next.has(path)) next.delete(path);
+    else if (next.size < PAGE_RECAP_PHOTOS) next.add(path);
+    onChange({ ...settings, photos: all.filter((p) => next.has(p)) });
+  };
+  return (
+    <>
+      <SectionTitle>On your trip page</SectionTitle>
+      <Card>
+        <View style={styles.row}>
+          <View style={styles.flex}>
+            <ThemedText type="small">Show a recap at the top</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              Visitors can watch and share it, never edit it. Costs and booking details are never shown.
+            </ThemedText>
+          </View>
+          <Switch
+            value={!settings.hidden}
+            onValueChange={(on) => onChange({ ...settings, hidden: !on })}
+            accessibilityLabel="Show a recap at the top of the trip page"
+          />
+        </View>
+        {!settings.hidden ? (
+          <>
+            <View style={styles.row}>
+              <ThemedText type="small" style={styles.flex}>
+                Plays first
+              </ThemedText>
+              {(['video', 'story'] as const).map((k) => {
+                const on = (settings.style ?? 'video') === k;
+                return (
+                  <Pressable
+                    key={k}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                    onPress={() => onChange({ ...settings, style: k })}
+                    style={[styles.kind, { borderColor: on ? theme.text : theme.border, backgroundColor: on ? theme.text : 'transparent' }]}>
+                    <ThemedText type="small" style={{ color: on ? theme.background : theme.text }}>
+                      {k === 'video' ? 'Route video' : 'Story card'}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {all.length ? (
+              <>
+                <ThemedText type="small" themeColor="textSecondary">
+                  {`Photos in it (${chosen.size} of up to ${PAGE_RECAP_PHOTOS}). Tap to add or take out.`}
+                </ThemedText>
+                <View style={styles.thumbs}>
+                  {all.map((p) => {
+                    const src = photoSrc(p, '');
+                    const on = chosen.has(p);
+                    return src ? (
+                      <Pressable
+                        key={p}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: on }}
+                        accessibilityLabel={`Use ${p.split('/').pop()} in the recap`}
+                        onPress={() => toggle(p)}
+                        style={[styles.thumb, { borderColor: on ? theme.tint : 'transparent', opacity: on ? 1 : 0.45 }]}>
+                        <Image source={{ uri: src }} style={styles.thumbImg} />
+                      </Pressable>
+                    ) : null;
+                  })}
+                </View>
+              </>
+            ) : (
+              <ThemedText type="small" themeColor="textSecondary">
+                Add photos to your stops and they’ll show here. Without photos, the recap plays your route and stop names.
+              </ThemedText>
+            )}
+          </>
+        ) : null}
+      </Card>
+    </>
+  );
+}
+
 function mediaLabel(files: File[], max: number, withClips: boolean): string {
   const picked = files.slice(0, max);
   const clips = withClips ? picked.filter((f) => f.type.startsWith('video/')).length : 0;
@@ -320,4 +412,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.three },
   gapTop: { marginTop: Spacing.two },
+  thumbs: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, paddingVertical: Spacing.two },
+  thumb: { borderWidth: 3, borderRadius: 12, overflow: 'hidden' },
+  thumbImg: { width: 64, height: 86 },
 });

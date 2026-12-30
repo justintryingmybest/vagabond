@@ -24,7 +24,7 @@ import { loadCarried, returnCarried, saveCarried, takeCarried } from '@/lib/carr
 import { supabase } from '@/lib/supabase';
 import { siteUrl } from '@/lib/supabase-config';
 import * as ops from '@/lib/trip-ops';
-import type { Booking, Stop, Trip, User } from '@/lib/types';
+import type { Booking, RecapSettings, Stop, Trip, User } from '@/lib/types';
 
 import { useAuth } from './auth';
 import { CURRENT_USER_ID, seedForkCounts, seedRecentForks, seedTrips, users as seedUsers } from './seed';
@@ -56,6 +56,8 @@ type TripStore = {
   updateBooking: (tripId: string, stopId: string, patch: Partial<Booking>) => void;
   castVote: (tripId: string, voteId: string, optionId: string) => void;
   publish: (tripId: string) => void;
+  /** The author's choices for the recap on the trip's public page. */
+  setRecap: (tripId: string, recap: RecapSettings) => void;
   /**
    * Copy a published trip into a new private trip owned by the current user.
    * Takes the trip itself too, for public trips opened from a link that
@@ -162,6 +164,7 @@ function DemoStore({ children }: { children: ReactNode }) {
       updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, me)),
       publish: (tripId) => editTrip(tripId, published),
+      setRecap: (tripId, recap) => editTrip(tripId, (t) => ({ ...t, recap })),
       fork: (from, opts) => {
         const src = typeof from === 'string' ? trips.find((t) => t.id === from) : from;
         if (!src) return undefined;
@@ -455,6 +458,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, userId)),
       publish: (tripId) => editTrip(tripId, published),
+      setRecap: (tripId, recap) => editTrip(tripId, (t) => ({ ...t, recap })),
       fork: (from, opts) => {
         const src = typeof from === 'string' ? allTrips.find((t) => t.id === from) : from;
         if (!src) return undefined;

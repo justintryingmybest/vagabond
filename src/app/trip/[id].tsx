@@ -9,6 +9,7 @@ import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { ReportTrip } from '@/components/report-trip';
 import { TripCover } from '@/components/trip-card';
+import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAccountGate } from '@/data/account-gate';
@@ -19,6 +20,7 @@ import { useDailyWeather } from '@/hooks/use-weather';
 import { skyLabel, toF, type DailyWeather } from '@/integrations/weather';
 import { balances, expensesFromBookings, formatMoney, settleUp } from '@/lib/costs';
 import { centroid } from '@/lib/geo';
+import { showsPageRecap } from '@/lib/recap';
 import type { Stop, Trip } from '@/lib/types';
 import { linkHost, safeUrl } from '@/lib/safe-url';
 import { shareLink } from '@/lib/share';
@@ -55,6 +57,8 @@ export default function TripScreen() {
     (m) => m.userId === store.currentUserId && (m.role === 'owner' || m.role === 'editor'),
   );
   const source = trip.forkedFromId ? store.getTrip(trip.forkedFromId) : undefined;
+  const recap = showsPageRecap(trip);
+  const authorHandle = store.users.find((u) => u.id === trip.authorId)?.handle ?? 'traveler';
 
   return (
     <Screen inTabs={false} visitorBanner hero={<TripCover trip={trip} />}>
@@ -66,8 +70,10 @@ export default function TripScreen() {
         </ThemedText>
       ) : null}
 
+      {recap ? <TripRecap trip={trip} handle={authorHandle} role={isOwner ? 'owner' : isMember ? 'member' : 'visitor'} /> : null}
+
       <View style={styles.actions}>
-        {trip.publishedAt && !isMember ? (
+        {trip.publishedAt && !isMember && !recap ? (
           <Button
             label="Fork this trip"
             onPress={() => {
@@ -103,7 +109,7 @@ export default function TripScreen() {
             }}
           />
         ) : null}
-        {trip.publishedAt && isOwner ? (
+        {trip.publishedAt && isOwner && !recap ? (
           <Button
             label="Share recap"
             onPress={() => router.push({ pathname: '/recap/[id]', params: { id: trip.id } })}

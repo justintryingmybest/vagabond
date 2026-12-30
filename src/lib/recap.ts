@@ -3,6 +3,8 @@
  * Pure, so the web image drawing and any later native version share them.
  */
 import { distanceKm } from './geo.ts';
+import { photoSrc } from './photos.ts';
+import { publicDoc } from './trip-ops.ts';
 import type { LatLng, Stop, Trip } from './types.ts';
 
 /** Stops shown on the route. Flights and hotels would pull the line off the map. */
@@ -143,5 +145,67 @@ export function assignMedia(stopCount: number, mediaCount: number, maxHighlights
   return { highlights, groups };
 }
 
+/**
+ * Like assignMedia, when each photo's own stop is known: the photo's stops
+ * become the highlights, so every photo shows at the place it was taken.
+ * Returns null if any photo's stop isn't on the route (then spread them instead).
+ */
+export function assignMediaToStops(routeIds: string[], mediaStops: string[]) {
+  const at = mediaStops.map((id) => routeIds.indexOf(id));
+  if (!at.length || at.some((i) => i < 0)) return null;
+  const highlights = [...new Set(at)].sort((a, b) => a - b);
+  const groups = highlights.map((h) => at.flatMap((i, m) => (i === h ? [m] : [])));
+  return { highlights, groups };
+}
+
 export const sceneAt = (scenes: VideoScene[], t: number): VideoScene =>
   scenes.find((s) => t < s.end) ?? scenes[scenes.length - 1];
+
+// Recap on the trip page ---------------------------------------------------------
+
+/** Photos the trip-page recap plays. Fewer than the composer, so it starts fast on a phone. */
+export const PAGE_RECAP_PHOTOS = 8;
+
+/**
+ * The trip as anyone outside it sees it, for the recap on its public page:
+ * no booking codes, prices, expenses, votes or travelers, and a private
+ * fixed event shows only its kind and rough area. Same rules as the saved
+ * public copy (publicDoc), so the owner previews exactly what visitors get.
+ */
+export function recapView(trip: Trip): Trip {
+  const doc = publicDoc(trip);
+  return { ...trip, ...doc, members: [{ userId: trip.authorId, role: 'owner' }] };
+}
+
+/**
+ * Site paths of the photos the page recap shows, in trip order: the author's
+ * picks when they made some (and those photos are still on the trip), else
+ * the trip's first photos. Anything that isn't an allowed site photo is dropped.
+ */
+export function recapPhotoPaths(trip: Trip, max = PAGE_RECAP_PHOTOS): string[] {
+  return recapPhotos(trip, max).map((p) => p.path);
+}
+
+/** recapPhotoPaths with the stop each photo belongs to. */
+export function recapPhotos(trip: Trip, max = PAGE_RECAP_PHOTOS): { path: string; stopId: string }[] {
+  const stopOf = new Map<string, string>();
+  for (const d of trip.days)
+    for (const s of d.stops)
+      for (const p of Array.isArray(s.photos) ? s.photos : []) if (!stopOf.has(p)) stopOf.set(p, s.id);
+  return pickRecapPaths(trip, max).map((path) => ({ path, stopId: stopOf.get(path) ?? '' }));
+}
+
+function pickRecapPaths(trip: Trip, max: number): string[] {
+  const onTrip: string[] = [];
+  for (const d of trip.days)
+    for (const s of d.stops)
+      for (const p of Array.isArray(s.photos) ? s.photos : []) if (photoSrc(p, '') && !onTrip.includes(p)) onTrip.push(p);
+  const picks = Array.isArray(trip.recap?.photos) ? trip.recap.photos : undefined;
+  if (!picks) return onTrip.slice(0, max);
+  const chosen = new Set(picks.filter((p) => onTrip.includes(p)));
+  return onTrip.filter((p) => chosen.has(p)).slice(0, max);
+}
+
+/** Does a published trip show its recap to visitors? */
+export const showsPageRecap = (trip: Trip) =>
+  trip.visibility === 'public' && !!trip.publishedAt && !trip.recap?.hidden && routeStops(trip).length > 0;

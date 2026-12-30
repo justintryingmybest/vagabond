@@ -117,6 +117,8 @@ export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = 
     publishedAt: undefined,
     slug: undefined,
     forkedFromId: src.id,
+    // The recap's photo picks are the author's own; a fork makes its own recap.
+    recap: undefined,
     authorId: me,
     members: [{ userId: me, role: 'owner' }],
     votes: [],
