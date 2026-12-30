@@ -153,7 +153,7 @@ export default function RecapScreen() {
             {KINDS.find((k) => k.id === kind)?.hint}
           </ThemedText>
 
-          <View style={[styles.preview, { backgroundColor: kind === 'sticker' ? '#4A5A78' : theme.backgroundElement }]}>
+          <View style={[styles.preview, { backgroundColor: kind === 'sticker' ? '#6B5A7E' : theme.backgroundElement }]}>
             {isVideo ? (
               video ? (
                 <VideoPreview uri={video.url} label="Preview of the route video" />
@@ -273,7 +273,7 @@ const styles = StyleSheet.create({
   kinds: { flexDirection: 'row', gap: Spacing.two, marginTop: Spacing.three },
   kind: { borderWidth: 1, borderRadius: 22, minHeight: 44, paddingHorizontal: Spacing.three, justifyContent: 'center' },
   preview: { marginTop: Spacing.three, borderRadius: 16, alignItems: 'center', justifyContent: 'center', padding: Spacing.three, minHeight: 300 },
-  image: { width: 270, height: 480, borderRadius: 12 },
+  image: { width: 270, height: 480, borderRadius: 20 },
   center: { alignItems: 'center', gap: Spacing.three, maxWidth: 300 },
   centerText: { textAlign: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44 },

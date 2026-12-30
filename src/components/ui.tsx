@@ -1,16 +1,23 @@
-/** Small shared UI pieces in a plain, iOS-settings-like style. */
+/** Shared UI pieces in TripFork's look: soft cards, filled pills, gradient buttons. */
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View, type ViewProps } from 'react-native';
+import { Pressable, StyleSheet, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { Brand, Radius, shadow, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export function Card({ style, ...props }: ViewProps) {
   const theme = useTheme();
   return (
     <View
-      style={[styles.card, { backgroundColor: theme.backgroundElement }, style]}
+      style={[
+        styles.card,
+        { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+        shadow(theme.shadow),
+        style,
+      ]}
       {...props}
     />
   );
@@ -19,7 +26,7 @@ export function Card({ style, ...props }: ViewProps) {
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <View style={styles.sectionRow}>
-      <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionTitle}>
+      <ThemedText type="heading" style={styles.sectionTitle}>
         {children}
       </ThemedText>
       {action}
@@ -33,10 +40,50 @@ export function Pill({ label, tone = 'neutral' }: { label: string; tone?: Tone }
   const theme = useTheme();
   const color =
     tone === 'neutral' ? theme.textSecondary : tone === 'tint' ? theme.tint : theme[tone];
+  const bg =
+    tone === 'neutral'
+      ? theme.background
+      : tone === 'tint'
+        ? theme.tintSoft
+        : tone === 'success'
+          ? theme.successSoft
+          : theme.warningSoft;
   return (
-    <View style={[styles.pill, { borderColor: color }]}>
+    <View
+      style={[
+        styles.pill,
+        { backgroundColor: bg, borderColor: tone === 'neutral' ? theme.border : bg },
+      ]}>
       <ThemedText style={[styles.pillText, { color }]}>{label}</ThemedText>
     </View>
+  );
+}
+
+/** The brand's sunset gradient as a background. */
+export function Gradient({
+  style,
+  children,
+  colors = Brand.gradient,
+}: {
+  style?: StyleProp<ViewStyle>;
+  children?: ReactNode;
+  colors?: readonly [string, string, ...string[]];
+}) {
+  return (
+    <LinearGradient colors={colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={style}>
+      {children}
+    </LinearGradient>
+  );
+}
+
+/** The TripFork app icon: a route that forks into two stops. */
+export function LogoMark({ size = 32 }: { size?: number }) {
+  return (
+    <Image
+      source={require('@/assets/brand/logo-256.png')}
+      style={{ width: size, height: size }}
+      accessibilityLabel="TripFork"
+    />
   );
 }
 
@@ -50,20 +97,30 @@ export function Button({
   variant?: 'primary' | 'secondary';
 }) {
   const theme = useTheme();
-  const primary = variant === 'primary';
+  if (variant === 'primary') {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        onPress={onPress}
+        style={({ pressed }) => [styles.buttonWrap, { opacity: pressed ? 0.85 : 1 }]}>
+        <Gradient style={[styles.button, styles.primary]}>
+          <ThemedText type="smallBold" style={styles.primaryText}>
+            {label}
+          </ThemedText>
+        </Gradient>
+      </Pressable>
+    );
+  }
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => [
+        styles.buttonWrap,
         styles.button,
-        {
-          backgroundColor: primary ? theme.tint : 'transparent',
-          borderColor: theme.tint,
-          opacity: pressed ? 0.7 : 1,
-        },
+        { backgroundColor: theme.tintSoft, opacity: pressed ? 0.75 : 1 },
       ]}>
-      <ThemedText type="smallBold" style={{ color: primary ? '#fff' : theme.tint }}>
+      <ThemedText type="smallBold" style={{ color: theme.tint }}>
         {label}
       </ThemedText>
     </Pressable>
@@ -71,28 +128,38 @@ export function Button({
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 14, padding: Spacing.three, gap: Spacing.two },
+  card: {
+    borderRadius: Radius.lg,
+    padding: Spacing.three,
+    gap: Spacing.two,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
   sectionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: Spacing.four,
-    marginBottom: Spacing.two,
+    gap: Spacing.two,
+    marginTop: Spacing.five,
+    marginBottom: Spacing.three,
   },
-  sectionTitle: { textTransform: 'uppercase', letterSpacing: 0.5, fontSize: 12 },
+  sectionTitle: { flexShrink: 1 },
   pill: {
+    borderRadius: Radius.pill,
     borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
     alignSelf: 'flex-start',
   },
-  pillText: { fontSize: 12, lineHeight: 18, fontWeight: 600 },
+  pillText: { fontSize: 12, lineHeight: 17, fontWeight: 700 },
+  buttonWrap: { borderRadius: Radius.pill },
   button: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.three,
+    borderRadius: Radius.pill,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
     alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
   },
+  primary: {},
+  primaryText: { color: '#fff' },
 });

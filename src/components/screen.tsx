@@ -11,32 +11,43 @@ export function Screen({
   title,
   subtitle,
   children,
+  hero,
   inTabs = true,
+  safeTop = false,
 }: {
   title?: string;
   subtitle?: string;
   children: ReactNode;
+  /** Optional block shown above the title, such as a cover. */
+  hero?: ReactNode;
   inTabs?: boolean;
+  /** Keep clear of the notch on a screen with no header outside the tabs. */
+  safeTop?: boolean;
 }) {
   const theme = useTheme();
   // The web tab bar floats over the top of the page.
-  const topPad = Platform.OS === 'web' && inTabs ? 88 : 0;
+  const topPad = Platform.OS === 'web' && inTabs ? 84 : 0;
   return (
     <SafeAreaView
-      edges={inTabs ? ['top'] : []}
+      edges={inTabs || safeTop ? ['top'] : []}
       style={[styles.fill, { backgroundColor: theme.background }]}>
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: topPad + Spacing.three, paddingBottom: BottomTabInset + Spacing.five },
+          { paddingTop: topPad + Spacing.three, paddingBottom: BottomTabInset + Spacing.six },
         ]}>
         <View style={styles.inner}>
+          {hero}
           {title ? (
             <ThemedText type="subtitle" style={styles.title}>
               {title}
             </ThemedText>
           ) : null}
-          {subtitle ? <ThemedText themeColor="textSecondary">{subtitle}</ThemedText> : null}
+          {subtitle ? (
+            <ThemedText themeColor="textSecondary" style={styles.subtitle}>
+              {subtitle}
+            </ThemedText>
+          ) : null}
           {children}
         </View>
       </ScrollView>
@@ -46,7 +57,8 @@ export function Screen({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  content: { paddingHorizontal: Spacing.three, alignItems: 'center' },
+  content: { paddingHorizontal: Spacing.three + 4, alignItems: 'center' },
   inner: { width: '100%', maxWidth: MaxContentWidth },
-  title: { fontSize: 30, lineHeight: 38 },
+  title: { fontSize: 34, lineHeight: 40, marginTop: Spacing.two },
+  subtitle: { marginTop: Spacing.one, fontSize: 16, lineHeight: 23 },
 });

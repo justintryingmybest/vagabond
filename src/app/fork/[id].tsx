@@ -143,7 +143,7 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
 }
 
 const styles = StyleSheet.create({
-  input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, fontSize: 16 },
+  input: { borderWidth: 1, borderRadius: 14, fontFamily: 'PlusJakartaSans_500Medium', paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, fontSize: 16 },
   day: { marginBottom: Spacing.two },
   stop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44 },
   check: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
