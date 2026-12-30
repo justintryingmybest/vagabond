@@ -121,3 +121,24 @@ test('slugs are short, readable and link-safe', () => {
   assert.equal(makeSlug('São Miguel & Açores', 'abcd'), 'sao-miguel-acores-abcd');
   assert.equal(makeSlug('🌴', 'abcd-ef'), 'abcd');
 });
+
+test('forking leaves the author’s photos behind', () => {
+  const withPhotos: Trip = structuredClone(trip);
+  withPhotos.days[0].stops[0].photos = ['/trips/x/a.jpg'];
+  const copy = forkTrip(withPhotos, 't2', 'me');
+  assert.equal('photos' in copy.days[0].stops[0], false);
+  assert.deepEqual(withPhotos.days[0].stops[0].photos, ['/trips/x/a.jpg']);
+});
+
+test('skipping whole days when forking shortens the trip', () => {
+  const long: Trip = structuredClone(trip);
+  long.startDate = '2026-08-28';
+  long.endDate = '2026-08-31';
+  long.days = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, date: `2026-08-${28 + i}`, stops: [] }));
+  const copy = forkTrip(long, 't2', 'me', { startDate: '2027-06-01', dropDayIds: ['a', 'b'] });
+  assert.deepEqual(copy.days.map((d) => [d.id, d.date]), [['c', '2027-06-01'], ['d', '2027-06-02']]);
+  assert.equal(copy.startDate, '2027-06-01');
+  assert.equal(copy.endDate, '2027-06-02');
+  // Skipping every day keeps the plan rather than making an empty trip.
+  assert.equal(forkTrip(long, 't3', 'me', { dropDayIds: ['a', 'b', 'c', 'd'] }).days.length, 4);
+});

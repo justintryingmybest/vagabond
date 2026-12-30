@@ -1,7 +1,8 @@
 /** Public trip page, tripfork.app/t/<slug>: where links from stories land. Anyone can look; forking asks for sign-in. */
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, View } from 'react-native';
 
+import { ExternalLink } from '@/components/external-link';
 import { TripMap } from '@/components/map/trip-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
@@ -11,7 +12,14 @@ import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { usePublicTrip } from '@/data/public-trip';
 import { useTrips } from '@/data/trip-store';
+import { photoSrc } from '@/lib/photos';
 import { recapStats, routeStops } from '@/lib/recap';
+import { linkHost, safeUrl } from '@/lib/safe-url';
+import { siteUrl } from '@/lib/supabase-config';
+import type { Stop } from '@/lib/types';
+
+/** Site photos load from this site on the web, and from tripfork.app in the iOS app. */
+const photoSite = process.env.EXPO_OS === 'web' ? '' : siteUrl;
 
 export default function PublicTripScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
@@ -46,7 +54,7 @@ export default function PublicTripScreen() {
       <Stack.Screen options={{ title: trip.destination }} />
 
       <View style={styles.pills}>
-        <Pill tone="tint" label={forks === 1 ? 'Forked once' : `Forked ${forks} times`} />
+        <Pill tone="tint" label={forks === 0 ? 'New, fork it first' : forks === 1 ? 'Forked once' : `Forked ${forks} times`} />
         <Pill label={`${stats.days} days`} />
         <Pill label={`${stats.stops} stops`} />
         {stats.km > 0 ? <Pill label={`${stats.km.toLocaleString('en-US')} km`} /> : null}
@@ -81,14 +89,7 @@ export default function PublicTripScreen() {
           <SectionTitle>{`Day ${i + 1}${day.title ? ` · ${day.title}` : ''}`}</SectionTitle>
           <Card>
             {day.stops.map((s) => (
-              <View key={s.id} style={styles.stop}>
-                <ThemedText type="small" themeColor="textSecondary" style={styles.time}>
-                  {s.startTime ?? ''}
-                </ThemedText>
-                <ThemedText type="small" style={styles.flex}>
-                  {s.title}
-                </ThemedText>
-              </View>
+              <PublicStop key={s.id} stop={s} />
             ))}
           </Card>
         </View>
@@ -98,7 +99,46 @@ export default function PublicTripScreen() {
   );
 }
 
+function PublicStop({ stop: s }: { stop: Stop }) {
+  const link = safeUrl(s.booking.url);
+  const photos = (s.photos ?? []).map((p) => photoSrc(p, photoSite)).filter((p): p is string => !!p);
+  return (
+    <View style={styles.stopBlock}>
+      <View style={styles.stop}>
+        <ThemedText type="small" themeColor="textSecondary" style={styles.time}>
+          {s.startTime ?? ''}
+        </ThemedText>
+        <View style={styles.flex}>
+          <ThemedText type="small">{s.title}</ThemedText>
+          {s.notes ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              {s.notes}
+            </ThemedText>
+          ) : null}
+          {link ? (
+            <ExternalLink href={link}>
+              <ThemedText type="small" themeColor="tint">{`${s.booking.provider ?? 'Book'} · ${linkHost(link)}`}</ThemedText>
+            </ExternalLink>
+          ) : s.booking.provider && s.booking.status !== 'not_needed' ? (
+            <ThemedText type="small" themeColor="textSecondary">{`Booked with ${s.booking.provider}`}</ThemedText>
+          ) : null}
+        </View>
+      </View>
+      {photos.length ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photos}>
+          {photos.map((src) => (
+            <Image key={src} source={{ uri: src }} style={styles.photo} accessibilityLabel={`Photo from ${s.title}`} />
+          ))}
+        </ScrollView>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  stopBlock: { gap: Spacing.two, paddingVertical: Spacing.one },
+  photos: { gap: Spacing.two, paddingLeft: 60 },
+  photo: { width: 150, height: 200, borderRadius: Radius.md },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.three },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.three },
   gapTop: { marginTop: Spacing.two },

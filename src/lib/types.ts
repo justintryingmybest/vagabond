@@ -74,6 +74,12 @@ export type Stop = {
   booking: Booking;
   /** Members who opted out of this stop (personal itinerary variation). */
   skippedBy: string[];
+  /**
+   * The traveler's own photos from this stop, in order: paths on tripfork.app,
+   * e.g. "/trips/croatia/split-kayaks.jpg". Always shown through photoSrc() in
+   * src/lib/photos.ts. Not copied when forking.
+   */
+  photos?: string[];
 };
 
 export type Day = { id: string; date: string; title?: string; stops: Stop[] };
