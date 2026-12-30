@@ -31,11 +31,15 @@ function Routes() {
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="trip/[id]" options={{ title: 'Trip', headerBackTitle: 'Back' }} />
+        <Stack.Screen name="recap/[id]" options={{ title: 'Share recap', headerBackTitle: 'Back' }} />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
       </Stack.Protected>
       <Stack.Screen name="join/[code]" options={{ title: 'Join trip', headerBackTitle: 'Back' }} />
+      {/* Public trip pages and forking work signed out; forking asks for sign-in on the page. */}
+      <Stack.Screen name="t/[slug]" options={{ title: 'Trip', headerBackTitle: 'Back' }} />
+      <Stack.Screen name="fork/[id]" options={{ title: 'Fork this trip', headerBackTitle: 'Back' }} />
     </Stack>
   );
 }
