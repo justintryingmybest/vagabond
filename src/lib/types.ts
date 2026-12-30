@@ -62,6 +62,18 @@ export type Booking = {
   paidById?: string;
 };
 
+/** Structured details of a flight the traveler typed in (see src/lib/flights.ts). */
+export type FlightInfo = {
+  /** 3-letter airport codes. */
+  from: string;
+  to: string;
+  number?: string;
+  /** Local landing time "HH:MM". The stop's startTime is the departure. */
+  arriveTime?: string;
+  /** True when it lands the day after the stop's day (overnight flights). */
+  arrivesNextDay?: boolean;
+};
+
 export type Stop = {
   id: string;
   title: string;
@@ -82,6 +94,8 @@ export type Stop = {
    * src/lib/photos.ts. Not copied when forking.
    */
   photos?: string[];
+  /** Set on flights the traveler typed in themselves. */
+  flight?: FlightInfo;
 };
 
 export type Day = { id: string; date: string; title?: string; stops: Stop[] };
