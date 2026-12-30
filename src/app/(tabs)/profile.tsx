@@ -52,7 +52,7 @@ export default function ProfileScreen() {
           <View style={styles.flex}>
             <ThemedText type="smallBold">@{me.handle}</ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
-              Ranked #{myRow.rank} of {board.length} Vagabonds · {passport.points.toLocaleString('en-US')} points
+              Ranked #{myRow.rank} of {board.length} travelers · {passport.points.toLocaleString('en-US')} points
             </ThemedText>
           </View>
         </View>
@@ -98,7 +98,7 @@ export default function ProfileScreen() {
         ))}
       </View>
 
-      <SectionTitle>Vagabond rankings</SectionTitle>
+      <SectionTitle>TripFork rankings</SectionTitle>
       <Card style={styles.board}>
         {board.map((r) => {
           const u = store.users.find((x) => x.id === r.userId)!;
@@ -178,7 +178,7 @@ export default function ProfileScreen() {
       <SectionTitle>Cards and points</SectionTitle>
       <Card>
         <ThemedText type="small" themeColor="textSecondary">
-          Add the cards you hold and Vagabond will suggest which to use for each booking. Coming
+          Add the cards you hold and TripFork will suggest which to use for each booking. Coming
           next.
         </ThemedText>
       </Card>

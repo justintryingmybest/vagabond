@@ -1,8 +1,8 @@
-# Vagabond
+# TripFork
 
 A social-first trip planner: plan trips by your preferences on a map, plan with friends, then publish the finished trip so others can fork it.
 
-Product plan: [Vagabond: Product & Technical Plan](https://claude.ai/artifact/YBQZp4H9gTPvd5pUXsrwSw)
+Product plan: [TripFork: Product & Technical Plan](https://claude.ai/artifact/YBQZp4H9gTPvd5pUXsrwSw)
 
 ## Status
 
@@ -17,7 +17,7 @@ What works now (on sample data, stored in memory):
 - **Maps:** real maps on every trip day (Apple Maps on iOS; MapLibre with free OpenFreeMap tiles on web, no API keys)
 - **Plan by drawing:** draw one or more areas on the map, pick dates, length, and interests, and get proposed itineraries: the most-forked community trips in those areas, top-rated places, and a tour-a-day plan built on bookable excursions
 - **Weather:** daily forecast per trip day from Open-Meteo (seasonal estimate beyond 16 days), with suggestions to swap a rainy outdoor day with a drier one or keep an indoor backup
-- **Passport and badges:** passport stamps for each country, badges for countries, continents, miles, forks, and group trips, plus points and rankings among Vagabonds (Profile tab)
+- **Passport and badges:** passport stamps for each country, badges for countries, continents, miles, forks, and group trips, plus points and rankings among travelers (Profile tab)
 - **Preferences:** interests, hotels vs Airbnb vs hostels, and hotel loyalty programs (World of Hyatt, Marriott Bonvoy, Hilton Honors, IHG, Accor); plans suggest a place to stay that favors programs you belong to
 - **Trending and events:** Discover shows trips trending this week (recent forks), trips built around events like Oktoberfest and music festivals, and the most forked of all time; Plan labels trending and event trips too
 
@@ -42,13 +42,14 @@ npm run typecheck
 
 Every push to `main` builds the web app and publishes it to GitHub Pages (`.github/workflows/deploy-web.yml`). Free, no extra accounts.
 
-- Default address: https://justintryingmybest.github.io/vagabond/
+- Live site: https://tripfork.app (custom domain)
+- Fallback address before the domain is set up: https://justintryingmybest.github.io/vagabond/
 - One-time setup: repo **Settings > Pages > Build and deployment > Source: GitHub Actions**, then re-run the "Deploy website" workflow.
 
-Custom domain (e.g. one bought on GoDaddy):
+Custom domain (tripfork.app, registered on GoDaddy):
 
 1. In GoDaddy, open the domain's **DNS** page. Delete the default `@` A record ("Parked") and add four A records for `@`: `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`. Change the `www` CNAME to `justintryingmybest.github.io`.
-2. In the repo, add an Actions variable `CUSTOM_DOMAIN` set to the bare domain (Settings > Secrets and variables > Actions > Variables). The build then serves from the domain root and writes the `CNAME` file.
+2. In the repo, add an Actions variable `CUSTOM_DOMAIN` set to `tripfork.app` (Settings > Secrets and variables > Actions > Variables). The build then serves from the domain root and writes the `CNAME` file.
 3. In Settings > Pages, enter the same domain, wait for the DNS check, and tick **Enforce HTTPS**.
 
 The site still runs on sample data kept in the browser's memory, so a refresh resets it and testers don't see each other's changes until sign-in and Supabase sync land.

@@ -2,7 +2,7 @@ name: Deploy website
 
 # Builds the Expo web app and publishes it to GitHub Pages on every push to main.
 # Site: https://<owner>.github.io/<repo>/ by default. To use your own domain,
-# add a repository variable CUSTOM_DOMAIN (e.g. vagabond.app) under
+# add a repository variable CUSTOM_DOMAIN (tripfork.app) under
 # Settings > Secrets and variables > Actions > Variables.
 
 on:
