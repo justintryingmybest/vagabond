@@ -231,8 +231,7 @@ create policy "members read private details" on trip_private for select to authe
   using (is_trip_member(trip_id));
 create policy "editors write private details" on trip_private for update to authenticated
   using (can_edit_trip(trip_id)) with check (can_edit_trip(trip_id));
--- No policy for anon: signed-out visitors get no rows (an embedded
--- trip_private comes back empty rather than as an error).
+-- Signed-out visitors have no access to this table at all (see grants below).
 
 alter table trip_invites enable row level security;
 create policy "editors see invite code" on trip_invites for select to authenticated
