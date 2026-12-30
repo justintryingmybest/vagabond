@@ -114,6 +114,8 @@ export type Trip = {
   visibility: TripVisibility;
   /** Set when the trip was published after completion. */
   publishedAt?: string;
+  /** Short name in the public link, tripfork.app/t/<slug>. Set on publish. */
+  slug?: string;
   /** The trip this one was forked from, for attribution and fork counts. */
   forkedFromId?: string;
   event?: TripEvent;
