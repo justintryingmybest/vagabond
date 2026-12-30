@@ -74,6 +74,8 @@ export type Stop = {
   booking: Booking;
   /** Members who opted out of this stop (personal itinerary variation). */
   skippedBy: string[];
+  /** The place page this stop came from, if any. */
+  placeId?: string;
   /**
    * The traveler's own photos from this stop, in order: paths on tripfork.app,
    * e.g. "/trips/croatia/split-kayaks.jpg". Always shown through photoSrc() in

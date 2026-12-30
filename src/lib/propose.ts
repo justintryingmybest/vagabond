@@ -19,6 +19,8 @@ export type Candidate = {
   bookingUrl?: string;
   provider?: string;
   priceCents?: number;
+  /** Place page this candidate came from. */
+  placeId?: string;
 };
 
 export type ProposalSource = 'event' | 'trending' | 'forked' | 'top-rated' | 'excursions';
@@ -217,6 +219,7 @@ function toStop(c: Candidate, id: string): Stop {
     location: c.location,
     tags: c.tags,
     skippedBy: [],
+    ...(c.placeId ? { placeId: c.placeId } : {}),
     booking: c.bookingUrl
       ? { status: 'to_book', url: c.bookingUrl, provider: c.provider, priceCents: c.priceCents }
       : { status: 'not_needed' },

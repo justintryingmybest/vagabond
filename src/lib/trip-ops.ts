@@ -42,6 +42,12 @@ export const castVote = (t: Trip, voteId: string, optionId: string, me: string):
   ),
 });
 
+/** Append a stop to one day. Does nothing if the day isn't on the trip. */
+export function addStop(t: Trip, dayId: string, stop: StopT): Trip {
+  if (!t.days.some((d) => d.id === dayId)) return t;
+  return { ...t, days: t.days.map((d) => (d.id === dayId ? { ...d, stops: [...d.stops, stop] } : d)) };
+}
+
 export function swapDays(t: Trip, dayA: string, dayB: string): Trip {
   const a = t.days.find((d) => d.id === dayA);
   const b = t.days.find((d) => d.id === dayB);

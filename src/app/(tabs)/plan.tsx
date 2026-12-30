@@ -1,16 +1,17 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { TripMap } from '@/components/map/trip-map';
 import { AREA_COLORS } from '@/components/map/types';
+import { PlaceRow, TourCard } from '@/components/place-ui';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
-import { excursions, lodging, places } from '@/integrations';
+import { excursions, lodging, places, type PlaceCategory, type PlaceResult } from '@/integrations';
 import { getDailyWeather } from '@/integrations/weather';
 import { addDays, isIsoDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/costs';
@@ -29,6 +30,17 @@ const INTERESTS: Interest[] = [
   'shopping',
   'relaxation',
 ];
+
+/** Filters for the "Explore the area" list. */
+const GROUPS: { id: string; label: string; cats: PlaceCategory[] }[] = [
+  { id: 'all', label: 'All', cats: [] },
+  { id: 'food', label: 'Food', cats: ['restaurant', 'cafe', 'market'] },
+  { id: 'drinks', label: 'Drinks', cats: ['bar'] },
+  { id: 'sights', label: 'Sights', cats: ['sight', 'museum'] },
+  { id: 'outdoors', label: 'Outdoors', cats: ['park'] },
+];
+
+const LIST_LIMIT = 6;
 
 const SOURCE_LABEL: Record<Proposal['source'], string> = {
   event: 'Event trip',
@@ -52,6 +64,10 @@ export default function PlanScreen() {
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [nearby, setNearby] = useState<PlaceResult[]>([]);
+  const [tours, setTours] = useState<PlaceResult[]>([]);
+  const [group, setGroup] = useState('all');
+  const [showAll, setShowAll] = useState(false);
 
   const drawing = draft !== null;
   const shown = proposals?.find((p) => p.id === selected);
@@ -85,7 +101,7 @@ export default function PlanScreen() {
     const perArea = await Promise.all(
       areas.map(async (a) => {
         const c = centroid(a.points);
-        const [p, e] = await Promise.all([places.search('', c), excursions.search(a.name, c)]);
+        const [p, e] = await Promise.all([places.search('', c, interests), excursions.search('', c, interests)]);
         return { p, e };
       }),
     );
@@ -107,11 +123,20 @@ export default function PlanScreen() {
       recentForks: store.recentForks,
       lodging: rankLodging(stays, me.lodging, me.loyalty),
       places: perArea.flatMap((x, ai) =>
-        x.p.map((r) => ({ ...r, id: `${r.id}-${ai}`, title: r.name, kind: 'place' as const })),
+        x.p.map((r) => ({
+          id: `${r.id}-${ai}`,
+          placeId: r.id,
+          title: r.name,
+          location: r.location,
+          tags: r.tags,
+          rating: r.rating,
+          kind: ['restaurant', 'cafe', 'market', 'bar'].includes(r.category) ? ('food' as const) : ('place' as const),
+        })),
       ),
       excursions: perArea.flatMap((x, ai) =>
         x.e.map((r) => ({
           id: `${r.id}-${ai}`,
+          placeId: r.placeId,
           title: r.title,
           location: r.location,
           tags: r.tags,
@@ -127,6 +152,29 @@ export default function PlanScreen() {
       destination: known?.destination ?? 'Your drawn area',
       country: known?.country ?? '',
     });
+    const seen = new Set<string>();
+    const unique = <T extends { id: string }>(xs: T[]) => xs.filter((x) => !seen.has(x.id) && seen.add(x.id));
+    setNearby(unique(perArea.flatMap((x) => x.p)).sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)));
+    setTours(
+      unique(perArea.flatMap((x) => x.e)).map((e) => ({
+        id: e.placeId ?? e.id,
+        name: e.title,
+        category: 'tour' as const,
+        location: e.location,
+        rating: e.rating,
+        reviewCount: e.reviewCount,
+        tags: e.tags,
+        photo: e.photo,
+        priceCents: e.priceCents,
+        currency: e.currency,
+        durationMinutes: e.durationMinutes,
+        bookingUrl: e.bookingUrl,
+        provider: e.provider,
+        sample: e.sample,
+      })),
+    );
+    setGroup('all');
+    setShowAll(false);
     setProposals(result);
     setSelected(result[0]?.id ?? null);
     setBusy(false);
@@ -247,6 +295,20 @@ export default function PlanScreen() {
         {error ? <ThemedText style={{ color: theme.warning }}>{error}</ThemedText> : null}
       </View>
 
+      {proposals && (nearby.length > 0 || tours.length > 0) ? (
+        <ExploreSection
+          nearby={nearby}
+          tours={tours}
+          group={group}
+          setGroup={(g) => {
+            setGroup(g);
+            setShowAll(false);
+          }}
+          showAll={showAll}
+          onShowAll={() => setShowAll(true)}
+        />
+      ) : null}
+
       {proposals ? (
         <>
           <SectionTitle>Suggested itineraries</SectionTitle>
@@ -271,7 +333,23 @@ export default function PlanScreen() {
               {p.days.map((d, i) => (
                 <ThemedText key={d.id} type="small">
                   <ThemedText type="smallBold">Day {i + 1}: </ThemedText>
-                  {d.stops.map((s) => s.title).join(' → ') || 'Free day'}
+                  {d.stops.length === 0 ? 'Free day' : null}
+                  {d.stops.map((s, n) => (
+                    <ThemedText key={s.id} type="small">
+                      {n > 0 ? ' → ' : ''}
+                      {s.placeId ? (
+                        <ThemedText
+                          type="small"
+                          style={{ color: theme.tint }}
+                          accessibilityRole="link"
+                          onPress={() => openPlace(s.placeId!)}>
+                          {s.title}
+                        </ThemedText>
+                      ) : (
+                        s.title
+                      )}
+                    </ThemedText>
+                  ))}
                 </ThemedText>
               ))}
               {p.stay ? (
@@ -291,12 +369,79 @@ export default function PlanScreen() {
               </View>
             </Card>
           ))}
-          <ThemedText type="small" themeColor="textSecondary">
-            Places and tours are sample data until the live APIs are connected.
-          </ThemedText>
         </>
       ) : null}
     </Screen>
+  );
+}
+
+function openPlace(id: string) {
+  router.push({ pathname: '/place/[id]', params: { id } });
+}
+
+function ExploreSection({
+  nearby,
+  tours,
+  group,
+  setGroup,
+  showAll,
+  onShowAll,
+}: {
+  nearby: PlaceResult[];
+  tours: PlaceResult[];
+  group: string;
+  setGroup: (g: string) => void;
+  showAll: boolean;
+  onShowAll: () => void;
+}) {
+  const cats = GROUPS.find((g) => g.id === group)?.cats ?? [];
+  const list = cats.length ? nearby.filter((p) => cats.includes(p.category)) : nearby;
+  const visible = showAll ? list : list.slice(0, LIST_LIMIT);
+  const sample = nearby.some((p) => p.sample) || tours.some((p) => p.sample);
+  return (
+    <>
+      <SectionTitle>Explore the area</SectionTitle>
+      {sample ? (
+        <ThemedText type="small" themeColor="textSecondary" style={styles.note}>
+          Preview with sample places. Real ratings will come from Google and tours from Viator.
+        </ThemedText>
+      ) : null}
+      {tours.length > 0 ? (
+        <>
+          <ThemedText type="smallBold" style={styles.subhead}>
+            Tours and activities
+          </ThemedText>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tours}>
+            {tours.map((t) => (
+              <TourCard key={t.id} place={t} onPress={() => openPlace(t.id)} />
+            ))}
+          </ScrollView>
+        </>
+      ) : null}
+      <View style={[styles.row, styles.wrap, styles.filters]}>
+        {GROUPS.map((g) => {
+          const n = g.cats.length ? nearby.filter((p) => g.cats.includes(p.category)).length : nearby.length;
+          if (n === 0) return null;
+          return (
+            <Pressable
+              key={g.id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: group === g.id }}
+              onPress={() => setGroup(g.id)}>
+              <Pill label={`${g.label} ${n}`} tone={group === g.id ? 'tint' : 'neutral'} />
+            </Pressable>
+          );
+        })}
+      </View>
+      <Card style={styles.list}>
+        {visible.map((p) => (
+          <PlaceRow key={p.id} place={p} onPress={() => openPlace(p.id)} />
+        ))}
+        {!showAll && list.length > LIST_LIMIT ? (
+          <Button variant="secondary" label={`Show ${list.length - LIST_LIMIT} more`} onPress={onShowAll} />
+        ) : null}
+      </Card>
+    </>
   );
 }
 
@@ -314,6 +459,11 @@ function Stepper({ label, onPress }: { label: string; onPress: () => void }) {
 }
 
 const styles = StyleSheet.create({
+  note: { marginTop: -Spacing.two, marginBottom: Spacing.three },
+  subhead: { marginBottom: Spacing.two },
+  tours: { gap: Spacing.three, paddingBottom: Spacing.three },
+  filters: { marginVertical: Spacing.two },
+  list: { paddingVertical: 0 },
   mapWrap: { marginTop: Spacing.three },
   hint: {
     position: 'absolute',
