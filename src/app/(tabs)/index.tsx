@@ -5,17 +5,24 @@ import { SectionTitle } from '@/components/ui';
 import { useTrips } from '@/data/trip-store';
 
 export default function TripsScreen() {
-  const { trips, currentUserId } = useTrips();
+  const { trips, currentUserId, loading, syncError } = useTrips();
   const mine = trips.filter((t) => t.members.some((m) => m.userId === currentUserId));
   const upcoming = mine.filter((t) => !t.publishedAt);
   const past = mine.filter((t) => t.publishedAt);
 
   return (
     <Screen title="Trips" subtitle="Plan with your group, then share the trip when you're back.">
+      {syncError ? (
+        <ThemedText type="small" themeColor="warning">
+          {syncError}
+        </ThemedText>
+      ) : null}
       <SectionTitle>Upcoming</SectionTitle>
-      {upcoming.length === 0 ? (
+      {loading ? (
+        <ThemedText themeColor="textSecondary">Loading your trips…</ThemedText>
+      ) : upcoming.length === 0 ? (
         <ThemedText themeColor="textSecondary">
-          No trips yet. Fork one from Discover to get started.
+          No trips yet. Plan one, fork one from Discover, or open an invite link from a friend.
         </ThemedText>
       ) : (
         upcoming.map((t) => <TripCard key={t.id} trip={t} />)

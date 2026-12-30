@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { castVote, forkTrip, fromRow, privateDoc, publicDoc, toggleSkip, uuid } from './trip-ops.ts';
+import type { Trip } from './types.ts';
+
+const trip: Trip = {
+  id: 't1',
+  title: 'Lisbon',
+  destination: 'Lisbon',
+  country: 'Portugal',
+  coverEmoji: '🇵🇹',
+  startDate: '2027-04-15',
+  endDate: '2027-04-18',
+  visibility: 'public',
+  publishedAt: '2026-06-20',
+  authorId: 'a',
+  members: [
+    { userId: 'a', role: 'owner' },
+    { userId: 'b', role: 'editor' },
+  ],
+  days: [
+    {
+      id: 'd1',
+      date: '2027-04-15',
+      stops: [
+        {
+          id: 's1',
+          title: 'Tram 28',
+          kind: 'place',
+          location: { lat: 38.7, lng: -9.1 },
+          tags: [],
+          booking: { status: 'booked', paidById: 'a', confirmationCode: 'X1', url: 'https://x' },
+          skippedBy: ['b'],
+        },
+      ],
+    },
+  ],
+  votes: [{ id: 'v1', question: 'Dinner?', createdById: 'a', closed: false, options: [{ id: 'o1', label: 'A', voterIds: [] }, { id: 'o2', label: 'B', voterIds: ['a'] }] }],
+  expenses: [],
+};
+
+test('edits re-applied on a friend’s newer copy keep both changes', () => {
+  // Friend b votes first; then a's skip is re-applied to b's version.
+  const friendSaved = castVote(trip, 'v1', 'o1', 'b');
+  const merged = toggleSkip(friendSaved, 's1', 'a');
+  assert.deepEqual(merged.votes[0].options[0].voterIds, ['b']);
+  assert.deepEqual(merged.days[0].stops[0].skippedBy, ['b', 'a']);
+});
+
+test('a vote moves the voter to the new option', () => {
+  const t = castVote(trip, 'v1', 'o1', 'a');
+  assert.deepEqual(t.votes[0].options.map((o) => o.voterIds), [['a'], []]);
+});
+
+test('forks keep the plan but drop the group’s bookings and skips', () => {
+  const f = forkTrip(trip, 'new', 'c');
+  assert.equal(f.authorId, 'c');
+  assert.equal(f.forkedFromId, 't1');
+  assert.equal(f.visibility, 'private');
+  assert.deepEqual(f.members, [{ userId: 'c', role: 'owner' }]);
+  assert.deepEqual(f.days[0].stops[0].skippedBy, []);
+  assert.deepEqual(f.days[0].stops[0].booking, { status: 'to_book', url: 'https://x', provider: undefined });
+});
+
+const row = (withPrivate: boolean) => ({
+  id: trip.id,
+  author_id: 'a',
+  visibility: trip.visibility,
+  published_at: '2026-06-20T00:00:00+00:00',
+  forked_from_id: null,
+  doc: publicDoc(trip),
+  version: 3,
+  ...(withPrivate
+    ? {
+        trip_members: [
+          { user_id: 'a', role: 'owner' as const },
+          { user_id: 'b', role: 'editor' as const },
+        ],
+        trip_private: { doc: privateDoc(trip) },
+      }
+    : { trip_private: null }),
+});
+
+test('members get the whole trip back from the two documents', () => {
+  assert.deepEqual(fromRow(row(true)), { ...trip, forkedFromId: undefined });
+});
+
+test('the public document has no private details', () => {
+  const doc = JSON.stringify(publicDoc(trip));
+  for (const secret of ['X1', 'paidById', 'skippedBy":["b"', 'Dinner?']) assert.equal(doc.includes(secret), false, secret);
+  assert.equal(doc.includes('https://x'), true);
+});
+
+test('outsiders see the plan without private details or the member list', () => {
+  const t = fromRow(row(false));
+  assert.deepEqual(t.members, [{ userId: 'a', role: 'owner' }]);
+  assert.deepEqual(t.votes, []);
+  assert.deepEqual(t.days[0].stops[0].booking, { status: 'booked', url: 'https://x' });
+  assert.deepEqual(t.days[0].stops[0].skippedBy, []);
+});
+
+test('uuids are v4-shaped and unique', () => {
+  const a = uuid();
+  assert.match(a, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.notEqual(a, uuid());
+});

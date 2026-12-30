@@ -1,5 +1,6 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { TripMap } from '@/components/map/trip-map';
@@ -7,19 +8,29 @@ import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { useTrips } from '@/data/trip-store';
+import { tripLink, useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { useDailyWeather } from '@/hooks/use-weather';
 import { skyLabel, toF, type DailyWeather } from '@/integrations/weather';
 import { balances, expensesFromBookings, formatMoney, settleUp } from '@/lib/costs';
 import { centroid } from '@/lib/geo';
 import type { Stop, Trip } from '@/lib/types';
+import { shareLink } from '@/lib/share';
 import { weatherTips } from '@/lib/weather-advice';
 
 export default function TripScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const store = useTrips();
   const trip = store.getTrip(id);
+  const [shareStatus, setShareStatus] = useState<string | null>(null);
+
+  if (!trip && store.loading) {
+    return (
+      <Screen inTabs={false} title="Loading trip…">
+        <ThemedText themeColor="textSecondary">One moment.</ThemedText>
+      </Screen>
+    );
+  }
 
   if (!trip) {
     return (
@@ -56,7 +67,35 @@ export default function TripScreen() {
         {isOwner && !trip.publishedAt ? (
           <Button variant="secondary" label="Publish trip" onPress={() => store.publish(trip.id)} />
         ) : null}
+        {store.cloud && isMember ? (
+          <Button
+            variant="secondary"
+            label="Invite friends"
+            onPress={async () => {
+              try {
+                const link = await store.inviteLink(trip.id);
+                if (link) setShareStatus(await shareLink(link, `Plan ${trip.title} with me on TripFork`));
+              } catch (e) {
+                setShareStatus(`Couldn’t make an invite link: ${(e as Error).message}`);
+              }
+            }}
+          />
+        ) : null}
+        {store.cloud && trip.visibility === 'public' && !trip.id.startsWith('t-') ? (
+          <Button
+            variant="secondary"
+            label="Share"
+            onPress={async () =>
+              setShareStatus(await shareLink(tripLink(trip.id), `${trip.title} on TripFork`))
+            }
+          />
+        ) : null}
       </View>
+      {shareStatus ? (
+        <ThemedText type="small" themeColor="textSecondary" style={styles.gapTop}>
+          {shareStatus}
+        </ThemedText>
+      ) : null}
 
       <SectionTitle>Travelers</SectionTitle>
       <View style={styles.pills}>
@@ -308,7 +347,7 @@ function Costs({ trip }: { trip: Trip }) {
 
 const styles = StyleSheet.create({
   gapTop: { marginTop: Spacing.two },
-  actions: { flexDirection: 'row', gap: Spacing.two, marginTop: Spacing.three },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.three },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   stops: { gap: Spacing.two, marginTop: Spacing.two },
   stop: { gap: Spacing.two },

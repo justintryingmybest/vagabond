@@ -1,14 +1,38 @@
 /**
- * In-memory trip store for the beta. The action names match what the Supabase
- * repository will expose, so screens will not change when it is swapped in.
+ * Trip store. Two backends behind one interface, so screens don't care which
+ * is in use:
+ * - Demo: sample trips kept in memory (no account, or no Supabase settings).
+ * - Cloud: the signed-in user's trips in Supabase, kept live with realtime.
+ *   Edits show at once and save in the background; if a friend saved the same
+ *   trip first, the edit is re-applied on top of their version.
  */
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
+import { supabase } from '@/lib/supabase';
+import { siteUrl } from '@/lib/supabase-config';
+import * as ops from '@/lib/trip-ops';
 import type { Booking, Trip, User } from '@/lib/types';
 
+import { useAuth } from './auth';
 import { CURRENT_USER_ID, seedForkCounts, seedRecentForks, seedTrips, users as seedUsers } from './seed';
 
 type TripStore = {
+  /** Trips are saved to the cloud for a signed-in user. */
+  cloud: boolean;
+  /** First load from the cloud hasn't finished. */
+  loading: boolean;
+  /** Last save or load problem, shown to the user. */
+  syncError: string | null;
   currentUserId: string;
   me: User;
   users: User[];
@@ -30,13 +54,44 @@ type TripStore = {
   addTrip: (trip: Omit<Trip, 'id' | 'authorId' | 'members'>) => string;
   /** Swap the plans (stops and titles) of two days, keeping their dates. */
   swapDays: (tripId: string, dayA: string, dayB: string) => void;
+  /** Link that lets friends join a trip. Null in demo mode. */
+  inviteLink: (tripId: string) => Promise<string | null>;
+  /** Join a trip from an invite code. Returns the trip id. */
+  joinTrip: (code: string) => Promise<string>;
 };
 
 const Ctx = createContext<TripStore | null>(null);
 
+export function TripStoreProvider({ children }: { children: ReactNode }) {
+  const auth = useAuth();
+  const userId = auth.session?.user.id;
+  if (supabase && userId && !auth.demo) {
+    // Remount on account switch so nothing leaks between accounts.
+    return (
+      <CloudStore key={userId} userId={userId} email={auth.session?.user.email}>
+        {children}
+      </CloudStore>
+    );
+  }
+  return <DemoStore>{children}</DemoStore>;
+}
+
+export function useTrips(): TripStore {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useTrips must be used inside TripStoreProvider');
+  return v;
+}
+
+/** Shared trip link, viewable by anyone once the trip is public. */
+export const tripLink = (tripId: string) => `${siteUrl}/trip/${tripId}`;
+
+const seedName = (id: string) => seedUsers.find((u) => u.id === id)?.name;
+
+// Demo -----------------------------------------------------------------------
+
 const newId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
 
-export function TripStoreProvider({ children }: { children: ReactNode }) {
+function DemoStore({ children }: { children: ReactNode }) {
   const [trips, setTrips] = useState<Trip[]>(seedTrips);
   const [forkCounts, setForkCounts] = useState(seedForkCounts);
   const [recentForks, setRecentForks] = useState(seedRecentForks);
@@ -47,20 +102,11 @@ export function TripStoreProvider({ children }: { children: ReactNode }) {
     setTrips((all) => all.map((t) => (t.id === tripId ? fn(t) : t)));
   }, []);
 
-  const editStop = useCallback(
-    (tripId: string, stopId: string, fn: (s: Trip['days'][number]['stops'][number]) => typeof s) =>
-      editTrip(tripId, (t) => ({
-        ...t,
-        days: t.days.map((d) => ({
-          ...d,
-          stops: d.stops.map((s) => (s.id === stopId ? fn(s) : s)),
-        })),
-      })),
-    [editTrip],
-  );
-
   const value = useMemo<TripStore>(
     () => ({
+      cloud: false,
+      loading: false,
+      syncError: null,
       currentUserId: me,
       me: users.find((u) => u.id === me)!,
       users,
@@ -69,107 +115,280 @@ export function TripStoreProvider({ children }: { children: ReactNode }) {
       forkCounts,
       recentForks,
       getTrip: (id) => trips.find((t) => t.id === id),
-      userName: (id) => users.find((u) => u.id === id)?.name ?? 'Someone',
-      toggleSkip: (tripId, stopId) =>
-        editStop(tripId, stopId, (s) => ({
-          ...s,
-          skippedBy: s.skippedBy.includes(me)
-            ? s.skippedBy.filter((id) => id !== me)
-            : [...s.skippedBy, me],
-        })),
-      updateBooking: (tripId, stopId, patch) =>
-        editStop(tripId, stopId, (s) => ({ ...s, booking: { ...s.booking, ...patch } })),
-      castVote: (tripId, voteId, optionId) =>
-        editTrip(tripId, (t) => ({
-          ...t,
-          votes: t.votes.map((v) =>
-            v.id !== voteId
-              ? v
-              : {
-                  ...v,
-                  options: v.options.map((o) => ({
-                    ...o,
-                    voterIds:
-                      o.id === optionId
-                        ? [...o.voterIds.filter((id) => id !== me), me]
-                        : o.voterIds.filter((id) => id !== me),
-                  })),
-                },
-          ),
-        })),
+      userName: (id) => seedName(id) ?? 'Someone',
+      toggleSkip: (tripId, stopId) => editTrip(tripId, (t) => ops.toggleSkip(t, stopId, me)),
+      updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
+      castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, me)),
       publish: (tripId) =>
-        editTrip(tripId, (t) => ({
-          ...t,
-          visibility: 'public',
-          publishedAt: new Date().toISOString().slice(0, 10),
-        })),
+        editTrip(tripId, (t) => ({ ...t, visibility: 'public', publishedAt: today() })),
       fork: (tripId) => {
         const src = trips.find((t) => t.id === tripId);
         if (!src) return undefined;
-        const id = newId('t');
-        const copy: Trip = {
-          ...structuredClone(src),
-          id,
-          title: `${src.title} (my version)`,
-          visibility: 'private',
-          publishedAt: undefined,
-          forkedFromId: src.id,
-          authorId: me,
-          members: [{ userId: me, role: 'owner' }],
-          votes: [],
-          expenses: [],
-        };
-        // A fork keeps the plan, not the original group's personal state.
-        copy.days = copy.days.map((d) => ({
-          ...d,
-          stops: d.stops.map((s) => ({
-            ...s,
-            skippedBy: [],
-            booking: {
-              status: s.booking.status === 'not_needed' ? 'not_needed' : 'to_book',
-              url: s.booking.url,
-              provider: s.booking.provider,
-            },
-          })),
-        }));
+        const copy = ops.forkTrip(src, newId('t'), me);
         setTrips((all) => [copy, ...all]);
         setForkCounts((c) => ({ ...c, [src.id]: (c[src.id] ?? 0) + 1 }));
         setRecentForks((c) => ({ ...c, [src.id]: (c[src.id] ?? 0) + 1 }));
-        return id;
+        return copy.id;
       },
       addTrip: (input) => {
         const id = newId('t');
-        setTrips((all) => [
-          { ...input, id, authorId: me, members: [{ userId: me, role: 'owner' }] },
-          ...all,
-        ]);
+        setTrips((all) => [{ ...input, id, authorId: me, members: [{ userId: me, role: 'owner' }] }, ...all]);
         return id;
       },
-      swapDays: (tripId, dayA, dayB) =>
-        editTrip(tripId, (t) => {
-          const a = t.days.find((d) => d.id === dayA);
-          const b = t.days.find((d) => d.id === dayB);
-          if (!a || !b) return t;
-          return {
-            ...t,
-            days: t.days.map((d) =>
-              d.id === dayA
-                ? { ...d, title: b.title, stops: b.stops }
-                : d.id === dayB
-                  ? { ...d, title: a.title, stops: a.stops }
-                  : d,
-            ),
-          };
-        }),
+      swapDays: (tripId, dayA, dayB) => editTrip(tripId, (t) => ops.swapDays(t, dayA, dayB)),
+      inviteLink: async () => null,
+      joinTrip: async () => {
+        throw new Error('Sign in to join a friend’s trip.');
+      },
     }),
-    [trips, forkCounts, recentForks, users, me, editTrip, editStop],
+    [trips, forkCounts, recentForks, users, me, editTrip],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-export function useTrips(): TripStore {
-  const v = useContext(Ctx);
-  if (!v) throw new Error('useTrips must be used inside TripStoreProvider');
-  return v;
+// Cloud ----------------------------------------------------------------------
+
+/** The app's built-in example trips, shown in Discover alongside real ones. */
+const featured = seedTrips.filter((t) => t.visibility === 'public' && t.publishedAt);
+
+type ProfileRow = { id: string; handle: string; name: string; prefs: Partial<Pick<User, 'interests' | 'lodging' | 'loyalty'>> };
+
+const toUser = (p: ProfileRow): User => ({
+  id: p.id,
+  name: p.name,
+  handle: p.handle,
+  interests: p.prefs?.interests ?? [],
+  lodging: p.prefs?.lodging ?? 'any',
+  loyalty: p.prefs?.loyalty ?? [],
+});
+
+const TRIP_SELECT =
+  'id, author_id, visibility, published_at, forked_from_id, doc, version, trip_members(user_id, role), trip_private(doc)';
+
+function CloudStore({ userId, email, children }: { userId: string; email?: string; children: ReactNode }) {
+  const db = supabase!;
+  const [trips, setTrips] = useState<Trip[]>([]);
+  const [profiles, setProfiles] = useState<User[]>([]);
+  const [stats, setStats] = useState<{ total: Record<string, number>; recent: Record<string, number> }>({
+    total: {},
+    recent: {},
+  });
+  const [loading, setLoading] = useState(true);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  // Last saved copy of each trip and its version, which edits are applied to.
+  const server = useRef(new Map<string, { trip: Trip; version: number }>());
+  // Saves run one at a time per trip.
+  const queue = useRef(new Map<string, Promise<unknown>>());
+
+  const load = useCallback(async () => {
+    const [tripsRes, statsRes] = await Promise.all([
+      db.from('trips').select(TRIP_SELECT).order('updated_at', { ascending: false }).limit(300),
+      db.rpc('fork_stats'),
+    ]);
+    if (tripsRes.error) {
+      setSyncError(`Couldn’t load trips: ${tripsRes.error.message}`);
+      setLoading(false);
+      return;
+    }
+    const rows = tripsRes.data as unknown as ops.TripRow[];
+    const loaded = rows.map(ops.fromRow);
+    server.current = new Map(rows.map((r, i) => [r.id, { trip: loaded[i], version: r.version }]));
+    setTrips(loaded);
+
+    const ids = new Set([userId]);
+    for (const t of loaded) {
+      ids.add(t.authorId);
+      t.members.forEach((m) => ids.add(m.userId));
+    }
+    const profRes = await db.from('profiles').select('id, handle, name, prefs').in('id', [...ids]);
+    if (!profRes.error) setProfiles((profRes.data as ProfileRow[]).map(toUser));
+
+    if (!statsRes.error) {
+      const total: Record<string, number> = {};
+      const recent: Record<string, number> = {};
+      for (const r of statsRes.data as { trip_id: string; total: number; recent: number }[]) {
+        total[r.trip_id] = r.total;
+        recent[r.trip_id] = r.recent;
+      }
+      setStats({ total, recent });
+    }
+    setSyncError(null);
+    setLoading(false);
+  }, [db, userId]);
+
+  // Load, then reload whenever a trip we can see changes.
+  useEffect(() => {
+    load();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const reload = () => {
+      clearTimeout(timer);
+      timer = setTimeout(load, 400);
+    };
+    const channel: RealtimeChannel = db
+      .channel(`trips-${userId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'trips' }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_members' }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_private' }, reload)
+      .subscribe();
+    return () => {
+      clearTimeout(timer);
+      db.removeChannel(channel);
+    };
+  }, [db, load, userId]);
+
+  const enqueue = useCallback((tripId: string, job: () => Promise<void>) => {
+    const prev = queue.current.get(tripId) ?? Promise.resolve();
+    const next = prev.then(job).catch((e: unknown) => setSyncError(`Couldn’t save: ${String((e as Error)?.message ?? e)}`));
+    queue.current.set(tripId, next);
+  }, []);
+
+  /** Apply an edit now, then save it, re-applying on a fresher copy if someone else saved first. */
+  const editTrip = useCallback(
+    (tripId: string, fn: (t: Trip) => Trip) => {
+      if (featured.some((f) => f.id === tripId)) return; // built-in examples are read-only
+      setTrips((all) => all.map((t) => (t.id === tripId ? fn(t) : t)));
+      enqueue(tripId, async () => {
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const base = server.current.get(tripId);
+          if (!base) throw new Error('this trip isn’t saved yet');
+          const next = fn(base.trip);
+          const changedVisibility =
+            next.visibility !== base.trip.visibility || next.publishedAt !== base.trip.publishedAt;
+          const { data: version, error } = await db.rpc('save_trip', {
+            p_id: tripId,
+            p_version: base.version,
+            p_doc: ops.publicDoc(next),
+            p_private: ops.privateDoc(next),
+            // Only the author may publish, so send these only when they change.
+            p_set_visibility: changedVisibility,
+            p_visibility: changedVisibility ? next.visibility : null,
+            p_published_at: changedVisibility ? (next.publishedAt ?? null) : null,
+          });
+          if (error) throw error;
+          if (typeof version === 'number') {
+            server.current.set(tripId, { trip: next, version });
+            if (attempt > 0) setTrips((all) => all.map((t) => (t.id === tripId ? next : t)));
+            return;
+          }
+          // Someone saved first: fetch their version and try again.
+          const fresh = await db.from('trips').select(TRIP_SELECT).eq('id', tripId).single();
+          if (fresh.error) throw fresh.error;
+          const row = fresh.data as unknown as ops.TripRow;
+          server.current.set(tripId, { trip: ops.fromRow(row), version: row.version });
+        }
+        throw new Error('the trip kept changing; pull to refresh and try again');
+      });
+    },
+    [db, enqueue],
+  );
+
+  const insertTrip = useCallback(
+    (trip: Trip) => {
+      setTrips((all) => [trip, ...all]);
+      enqueue(trip.id, async () => {
+        const { error } = await db.from('trips').insert({
+          id: trip.id,
+          author_id: userId,
+          visibility: trip.visibility,
+          published_at: trip.publishedAt ?? null,
+          forked_from_id: trip.forkedFromId ?? null,
+          doc: ops.publicDoc(trip),
+        });
+        if (error) {
+          setTrips((all) => all.filter((t) => t.id !== trip.id));
+          throw error;
+        }
+        // The database creates an empty private row with the trip; fill it in.
+        const priv = await db.from('trip_private').update({ doc: ops.privateDoc(trip) }).eq('trip_id', trip.id);
+        if (priv.error) throw priv.error;
+        server.current.set(trip.id, { trip, version: 1 });
+      });
+    },
+    [db, enqueue, userId],
+  );
+
+  const allTrips = useMemo(() => [...trips, ...featured], [trips]);
+  const me = useMemo<User>(
+    () =>
+      profiles.find((u) => u.id === userId) ?? {
+        id: userId,
+        name: email?.split('@')[0] ?? 'You',
+        handle: email?.split('@')[0] ?? 'you',
+        interests: [],
+        lodging: 'any',
+        loyalty: [],
+      },
+    [profiles, userId, email],
+  );
+
+  const value = useMemo<TripStore>(
+    () => ({
+      cloud: true,
+      loading,
+      syncError,
+      currentUserId: userId,
+      me,
+      users: profiles.some((u) => u.id === userId) ? profiles : [me, ...profiles],
+      updateMe: (patch) => {
+        const updated = { ...me, ...patch };
+        setProfiles((all) => (all.some((u) => u.id === userId) ? all.map((u) => (u.id === userId ? updated : u)) : [updated, ...all]));
+        enqueue(`profile-${userId}`, async () => {
+          const { error } = await db
+            .from('profiles')
+            .update({
+              name: updated.name,
+              prefs: { interests: updated.interests, lodging: updated.lodging, loyalty: updated.loyalty },
+            })
+            .eq('id', userId);
+          if (error) throw error;
+        });
+      },
+      trips: allTrips,
+      forkCounts: sumCounts(seedForkCounts, stats.total),
+      recentForks: sumCounts(seedRecentForks, stats.recent),
+      getTrip: (id) => allTrips.find((t) => t.id === id),
+      userName: (id) => (id === userId ? 'You' : (profiles.find((u) => u.id === id)?.name ?? seedName(id) ?? 'Someone')),
+      toggleSkip: (tripId, stopId) => editTrip(tripId, (t) => ops.toggleSkip(t, stopId, userId)),
+      updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
+      castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, userId)),
+      publish: (tripId) => editTrip(tripId, (t) => ({ ...t, visibility: 'public', publishedAt: today() })),
+      fork: (tripId) => {
+        const src = allTrips.find((t) => t.id === tripId);
+        if (!src) return undefined;
+        const copy = ops.forkTrip(src, ops.uuid(), userId);
+        insertTrip(copy);
+        return copy.id;
+      },
+      addTrip: (input) => {
+        const id = ops.uuid();
+        insertTrip({ ...input, id, authorId: userId, members: [{ userId, role: 'owner' }] });
+        return id;
+      },
+      swapDays: (tripId, dayA, dayB) => editTrip(tripId, (t) => ops.swapDays(t, dayA, dayB)),
+      inviteLink: async (tripId) => {
+        await queue.current.get(tripId); // a brand-new trip may still be saving
+        const { data, error } = await db.from('trip_invites').select('code').eq('trip_id', tripId).single();
+        if (error) throw error;
+        return `${siteUrl}/join/${data.code}`;
+      },
+      joinTrip: async (code) => {
+        const { data, error } = await db.rpc('join_trip', { invite: code });
+        if (error) throw new Error(error.message);
+        await load();
+        return data as string;
+      },
+    }),
+    [loading, syncError, userId, me, profiles, enqueue, db, allTrips, stats, editTrip, insertTrip, load],
+  );
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
+
+function sumCounts(a: Record<string, number>, b: Record<string, number>) {
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) out[k] = (out[k] ?? 0) + v;
+  return out;
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
