@@ -8,7 +8,9 @@ Product plan: [TripFork: Product & Technical Plan](https://claude.ai/artifact/YB
 
 Early scaffold for the friend-group beta. iOS and web first.
 
-What works now (on sample data, stored in memory):
+What works now:
+
+- **Accounts and cloud saving:** sign up with email and password; trips save to Supabase and sync live between friends on the same trip; invite links (`/join/<code>`) add friends to a trip. Without Supabase settings, or via "Explore with sample trips", the app runs on sample data in memory. Setup: [docs/supabase-setup.md](docs/supabase-setup.md)
 
 - **Trips:** your upcoming and published trips
 - **Trip detail:** days, stops on a map with the route, daily weather, booking status and who owns each booking
@@ -21,7 +23,7 @@ What works now (on sample data, stored in memory):
 - **Preferences:** interests, hotels vs Airbnb vs hostels, and hotel loyalty programs (World of Hyatt, Marriott Bonvoy, Hilton Honors, IHG, Accor); plans suggest a place to stay that favors programs you belong to
 - **Trending and events:** Discover shows trips trending this week (recent forks), trips built around events like Oktoberfest and music festivals, and the most forked of all time; Plan labels trending and event trips too
 
-Not built yet: sign-in and Supabase sync, AI trip drafting, recap images, and the real partner APIs. Places, excursions, and flights use mocks in `src/integrations/mock.ts` until the paid APIs are priced out.
+Not built yet: password reset and email confirmation (need an email sender), offline editing, AI trip drafting, recap images, and the real partner APIs. Places, excursions, and flights use mocks in `src/integrations/mock.ts` until the paid APIs are priced out.
 
 ## Run it
 
@@ -52,7 +54,7 @@ Custom domain (tripfork.app, registered on GoDaddy):
 2. In the repo, add an Actions variable `CUSTOM_DOMAIN` set to `tripfork.app` (Settings > Secrets and variables > Actions > Variables). The build then serves from the domain root and writes the `CNAME` file.
 3. In Settings > Pages, enter the same domain, wait for the DNS check, and tick **Enforce HTTPS**.
 
-The site still runs on sample data kept in the browser's memory, so a refresh resets it and testers don't see each other's changes until sign-in and Supabase sync land.
+Sign-in on the site turns on once the `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` Actions variables are set (see [docs/supabase-setup.md](docs/supabase-setup.md)). Until then it runs in demo mode on sample data.
 
 ## Layout
 
@@ -61,15 +63,16 @@ The site still runs on sample data kept in the browser's memory, so a refresh re
 | `src/app/` | Screens (Expo Router). `(tabs)/` holds Trips, Plan, Discover, Profile; `trip/[id].tsx` is the trip page |
 | `src/lib/types.ts` | Domain model: Trip, Day, Stop, Booking, Vote, Expense |
 | `src/lib/costs.ts` | Cost splitting and settle-up |
-| `src/data/` | Sample data and the in-memory trip store |
+| `src/data/` | Sign-in (`auth.tsx`), the trip store with its demo and Supabase backends (`trip-store.tsx`), sample data |
+| `src/lib/trip-ops.ts` | Trip edits shared by both backends, and the database row mapping |
 | `src/integrations/` | Interfaces and mocks for places, excursions, flights; Open-Meteo weather |
 | `src/components/map/` | Map component: `trip-map.tsx` (iOS) and `trip-map.web.tsx` (web) |
 | `src/lib/propose.ts` | Turns drawn areas, dates, and interests into proposed itineraries |
 | `src/lib/weather-advice.ts` | Rain-day swap and backup suggestions |
 | `src/lib/passport.ts` | Stamps, badges, points, and rankings |
 | `src/lib/lodging.ts` | Ranks places to stay by lodging type and loyalty programs |
-| `supabase/migrations/` | Postgres schema for when the backend goes live |
+| `supabase/migrations/` | Postgres schema with row-level security (paste into Supabase's SQL Editor) |
 
 ## Stack
 
-Expo (React Native) with Expo Router for iOS and web from one codebase. Supabase (Postgres + PostGIS) is the planned backend. Open-Meteo's free tier is for non-commercial use, so it needs a paid plan before a commercial launch.
+Expo (React Native) with Expo Router for iOS and web from one codebase. Supabase (Postgres, Auth, Realtime) is the backend; each trip is one JSON document with membership in its own table for access rules. Open-Meteo's free tier is for non-commercial use, so it needs a paid plan before a commercial launch.

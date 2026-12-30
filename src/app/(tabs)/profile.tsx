@@ -2,9 +2,10 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { Card, Pill, SectionTitle } from '@/components/ui';
+import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { leaderboard, passportFor } from '@/data/passport-data';
+import { useAuth } from '@/data/auth';
 import { useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { PROGRAM_NAMES } from '@/lib/lodging';
@@ -33,6 +34,7 @@ const PROGRAMS = Object.keys(PROGRAM_NAMES) as LoyaltyProgram[];
 
 export default function ProfileScreen() {
   const store = useTrips();
+  const auth = useAuth();
   const theme = useTheme();
   const { me } = store;
   const passport = passportFor(me.id, store.trips, store.forkCounts);
@@ -181,6 +183,22 @@ export default function ProfileScreen() {
           Add the cards you hold and TripFork will suggest which to use for each booking. Coming
           next.
         </ThemedText>
+      </Card>
+
+      <SectionTitle>Account</SectionTitle>
+      <Card>
+        <ThemedText type="small" themeColor="textSecondary">
+          {store.cloud
+            ? `Signed in as ${auth.session?.user.email ?? me.name}. Your trips are saved to your account.`
+            : auth.cloudAvailable
+              ? 'You’re looking around with sample trips. Nothing you change here is saved.'
+              : 'This is a demo with sample trips. Nothing you change here is saved.'}
+        </ThemedText>
+        {store.cloud ? (
+          <Button variant="secondary" label="Sign out" onPress={() => auth.signOut()} />
+        ) : auth.cloudAvailable ? (
+          <Button label="Sign in or create an account" onPress={() => auth.setDemo(false)} />
+        ) : null}
       </Card>
     </Screen>
   );
