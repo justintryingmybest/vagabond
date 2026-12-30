@@ -1,4 +1,5 @@
-/** Email + password sign-in and sign-up, plus a way to look around without an account. */
+/** Email + password sign-in and sign-up, plus a way back to trying the app without an account. */
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
@@ -7,15 +8,24 @@ import { ThemedText } from '@/components/themed-text';
 import { Button, Card } from '@/components/ui';
 import { FontFamily, Radius, Spacing } from '@/constants/theme';
 import { MIN_PASSWORD, useAuth } from '@/data/auth';
+import { useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { turnstileSiteKey } from '@/lib/supabase-config';
 
 const BOT_CHECK = 'Wait for the bot check below to finish, then try again.';
 
-export function SignInForm({ allowDemo = true }: { allowDemo?: boolean }) {
+export function SignInForm({
+  allowDemo = true,
+  initialMode = 'signIn',
+}: {
+  /** Show a "keep exploring" link back into the app. */
+  allowDemo?: boolean;
+  initialMode?: 'signIn' | 'signUp';
+}) {
   const auth = useAuth();
+  const { carried } = useTrips();
   const theme = useTheme();
-  const [mode, setMode] = useState<'signIn' | 'signUp'>('signIn');
+  const [mode, setMode] = useState<'signIn' | 'signUp'>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -46,7 +56,12 @@ export function SignInForm({ allowDemo = true }: { allowDemo?: boolean }) {
     if (signUp) {
       const r = await auth.signUp(email, password, name, handle, captchaToken);
       if (r.error) setError(r.error);
-      else if (r.needsConfirmation) setNotice('Check your email and tap the link to finish signing up, then sign in here.');
+      else if (r.needsConfirmation)
+        setNotice(
+          carried
+            ? 'Check your email and tap the link to finish signing up. Your trips stay on this device and move into your account the first time you sign in here.'
+            : 'Check your email and tap the link to finish signing up, then sign in here.',
+        );
     } else {
       const msg = await auth.signIn(email, password, captchaToken);
       if (msg) setError(msg);
@@ -126,9 +141,11 @@ export function SignInForm({ allowDemo = true }: { allowDemo?: boolean }) {
       </Pressable>
 
       {allowDemo ? (
-        <Pressable accessibilityRole="button" onPress={() => auth.setDemo(true)}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}>
           <ThemedText type="small" themeColor="textSecondary" style={styles.center}>
-            Just looking? Explore with sample trips
+            Not now, keep exploring
           </ThemedText>
         </Pressable>
       ) : null}

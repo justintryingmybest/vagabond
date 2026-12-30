@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { Pressable } from 'react-native';
 
 import { Hero } from '@/components/hero';
 import { Screen } from '@/components/screen';
@@ -8,7 +9,7 @@ import { SectionTitle } from '@/components/ui';
 import { useTrips } from '@/data/trip-store';
 
 export default function TripsScreen() {
-  const { trips, currentUserId, loading, syncError } = useTrips();
+  const { trips, currentUserId, loading, syncError, notice, dismissNotice } = useTrips();
   const mine = trips.filter((t) => t.members.some((m) => m.userId === currentUserId));
   const upcoming = mine.filter((t) => !t.publishedAt);
   const past = mine.filter((t) => t.publishedAt);
@@ -22,6 +23,13 @@ export default function TripsScreen() {
         action="Plan a trip"
         onAction={() => router.push('/plan')}
       />
+      {notice ? (
+        <Pressable accessibilityRole="button" accessibilityHint="Dismiss" onPress={dismissNotice}>
+          <ThemedText type="small" themeColor="success" style={{ marginTop: 8 }}>
+            {`${notice} ✕`}
+          </ThemedText>
+        </Pressable>
+      ) : null}
       {syncError ? (
         <ThemedText type="small" themeColor="warning">
           {syncError}

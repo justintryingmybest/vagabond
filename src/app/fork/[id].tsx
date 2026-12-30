@@ -1,15 +1,17 @@
-/** "Make it yours": fork a public trip with your own dates and stops. Asks for sign-in first. */
+/**
+ * "Make it yours": fork a public trip with your own dates and stops. Works
+ * without an account: a visitor's copy is kept on their device and moves into
+ * their account when they sign up.
+ */
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { FlightEditor } from '@/components/flight-editor';
 import { Screen } from '@/components/screen';
-import { SignInForm } from '@/components/sign-in-form';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card, SectionTitle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { useAuth } from '@/data/auth';
 import { usePublicTrip } from '@/data/public-trip';
 import { useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
@@ -24,7 +26,6 @@ type Draft = MyFlight & { key: string; dayId: string; journeyId?: string };
 
 export default function ForkScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const auth = useAuth();
   const page = usePublicTrip(id);
 
   if (page.state === 'loading') {
@@ -42,18 +43,6 @@ export default function ForkScreen() {
     );
   }
 
-  const signedIn = !!auth.session || auth.demo;
-  if (!signedIn) {
-    return (
-      <Screen
-        inTabs={false}
-        title="Sign in to fork"
-        subtitle={`Make a copy of “${page.trip.title}” that you can change and plan with friends.`}>
-        <Stack.Screen options={{ title: 'Fork this trip' }} />
-        <SignInForm allowDemo={false} />
-      </Screen>
-    );
-  }
   return <MakeItYours trip={page.trip} authorName={page.author.name} />;
 }
 

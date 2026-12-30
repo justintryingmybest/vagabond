@@ -3,6 +3,7 @@ import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
+import { VisitorBanner } from '@/components/visitor-banner';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -14,6 +15,7 @@ export function Screen({
   hero,
   inTabs = true,
   safeTop = false,
+  visitorBanner = inTabs,
 }: {
   title?: string;
   subtitle?: string;
@@ -23,6 +25,8 @@ export function Screen({
   inTabs?: boolean;
   /** Keep clear of the notch on a screen with no header outside the tabs. */
   safeTop?: boolean;
+  /** Show the "you're trying TripFork" strip to visitors who aren't signed in. On by default in tabs. */
+  visitorBanner?: boolean;
 }) {
   const theme = useTheme();
   // The web tab bar floats over the top of the page.
@@ -37,6 +41,7 @@ export function Screen({
           { paddingTop: topPad + Spacing.three, paddingBottom: BottomTabInset + Spacing.six },
         ]}>
         <View style={styles.inner}>
+          {visitorBanner ? <VisitorBanner /> : null}
           {hero}
           {title ? (
             <ThemedText type="subtitle" style={styles.title}>

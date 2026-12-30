@@ -1,7 +1,9 @@
 /**
  * Trip store. Two backends behind one interface, so screens don't care which
  * is in use:
- * - Demo: sample trips kept in memory (no account, or no Supabase settings).
+ * - Demo: sample trips kept in memory, for visitors who aren't signed in (and
+ *   always without Supabase settings). Trips the visitor makes are also kept
+ *   on the device and move into their account when they sign in.
  * - Cloud: the signed-in user's trips in Supabase, kept live with realtime.
  *   Edits show at once and save in the background; if a friend saved the same
  *   trip first, the edit is re-applied on top of their version.
@@ -18,6 +20,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import { loadCarried, returnCarried, saveCarried, takeCarried } from '@/lib/carry-over';
 import { supabase } from '@/lib/supabase';
 import { siteUrl } from '@/lib/supabase-config';
 import * as ops from '@/lib/trip-ops';
@@ -33,6 +36,11 @@ type TripStore = {
   loading: boolean;
   /** Last save or load problem, shown to the user. */
   syncError: string | null;
+  /** Trips a visitor has made that will move into their account when they sign in. */
+  carried: number;
+  /** One-off news to show, e.g. that a visitor's trips moved into their new account. */
+  notice: string | null;
+  dismissNotice: () => void;
   currentUserId: string;
   me: User;
   users: User[];
@@ -75,7 +83,7 @@ const Ctx = createContext<TripStore | null>(null);
 export function TripStoreProvider({ children }: { children: ReactNode }) {
   const auth = useAuth();
   const userId = auth.session?.user.id;
-  if (supabase && userId && !auth.demo) {
+  if (supabase && userId) {
     // Remount on account switch so nothing leaks between accounts.
     return (
       <CloudStore key={userId} userId={userId} email={auth.session?.user.email}>
@@ -109,10 +117,21 @@ const seedName = (id: string) => seedUsers.find((u) => u.id === id)?.name;
 
 // Demo -----------------------------------------------------------------------
 
-const newId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
+const seedIds = new Set(seedTrips.map((t) => t.id));
 
 function DemoStore({ children }: { children: ReactNode }) {
-  const [trips, setTrips] = useState<Trip[]>(seedTrips);
+  // The visitor's own trips from an earlier visit, then the samples.
+  const [trips, setTrips] = useState<Trip[]>(() => [...loadCarried(), ...seedTrips]);
+  const own = useMemo(() => trips.filter((t) => !seedIds.has(t.id) && t.authorId === CURRENT_USER_ID), [trips]);
+  // Keep them on the device so a reload, or the tab that opens from the sign-up email, still has them.
+  const firstSave = useRef(true);
+  useEffect(() => {
+    if (firstSave.current) {
+      firstSave.current = false;
+      return; // nothing has changed yet; don't put back what another tab just moved
+    }
+    saveCarried(own);
+  }, [own]);
   const [forkCounts, setForkCounts] = useState(seedForkCounts);
   const [recentForks, setRecentForks] = useState(seedRecentForks);
   const [users, setUsers] = useState<User[]>(seedUsers);
@@ -127,6 +146,9 @@ function DemoStore({ children }: { children: ReactNode }) {
       cloud: false,
       loading: false,
       syncError: null,
+      carried: own.length,
+      notice: null,
+      dismissNotice: () => {},
       currentUserId: me,
       me: users.find((u) => u.id === me)!,
       users,
@@ -143,14 +165,14 @@ function DemoStore({ children }: { children: ReactNode }) {
       fork: (from, opts) => {
         const src = typeof from === 'string' ? trips.find((t) => t.id === from) : from;
         if (!src) return undefined;
-        const copy = ops.forkTrip(src, newId('t'), me, opts);
+        const copy = ops.forkTrip(src, ops.uuid(), me, opts);
         setTrips((all) => [copy, ...all]);
         setForkCounts((c) => ({ ...c, [src.id]: (c[src.id] ?? 0) + 1 }));
         setRecentForks((c) => ({ ...c, [src.id]: (c[src.id] ?? 0) + 1 }));
         return copy.id;
       },
       addTrip: (input) => {
-        const id = newId('t');
+        const id = ops.uuid();
         setTrips((all) => [{ ...input, id, authorId: me, members: [{ userId: me, role: 'owner' }] }, ...all]);
         return id;
       },
@@ -165,7 +187,7 @@ function DemoStore({ children }: { children: ReactNode }) {
         throw new Error('Sign in to join a friend’s trip.');
       },
     }),
-    [trips, forkCounts, recentForks, users, me, editTrip],
+    [trips, own, forkCounts, recentForks, users, me, editTrip],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -201,6 +223,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
   });
   const [loading, setLoading] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   // Last saved copy of each trip and its version, which edits are applied to.
   const server = useRef(new Map<string, { trip: Trip; version: number }>());
   // Saves run one at a time per trip.
@@ -318,30 +341,71 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
     [db, enqueue],
   );
 
+  /** Save a new trip: the row, then its private details. The database checks both. */
+  const saveNew = useCallback(
+    async (trip: Trip) => {
+      const { error } = await db.from('trips').insert({
+        id: trip.id,
+        author_id: userId,
+        visibility: trip.visibility,
+        published_at: trip.publishedAt ?? null,
+        forked_from_id: trip.forkedFromId ?? null,
+        doc: ops.publicDoc(trip),
+      });
+      if (error) return error;
+      // The database creates an empty private row with the trip; fill it in.
+      const priv = await db.from('trip_private').update({ doc: ops.privateDoc(trip) }).eq('trip_id', trip.id);
+      if (priv.error) return priv.error;
+      server.current.set(trip.id, { trip, version: 1 });
+      return null;
+    },
+    [db, userId],
+  );
+
   const insertTrip = useCallback(
     (trip: Trip) => {
       setTrips((all) => [trip, ...all]);
       enqueue(trip.id, async () => {
-        const { error } = await db.from('trips').insert({
-          id: trip.id,
-          author_id: userId,
-          visibility: trip.visibility,
-          published_at: trip.publishedAt ?? null,
-          forked_from_id: trip.forkedFromId ?? null,
-          doc: ops.publicDoc(trip),
-        });
+        const error = await saveNew(trip);
         if (error) {
           setTrips((all) => all.filter((t) => t.id !== trip.id));
           throw error;
         }
-        // The database creates an empty private row with the trip; fill it in.
-        const priv = await db.from('trip_private').update({ doc: ops.privateDoc(trip) }).eq('trip_id', trip.id);
-        if (priv.error) throw priv.error;
-        server.current.set(trip.id, { trip, version: 1 });
       });
     },
-    [db, enqueue, userId],
+    [enqueue, saveNew],
   );
+
+  // Trips made before signing in (on this device) move into the account once.
+  useEffect(() => {
+    const carried = takeCarried(userId);
+    if (!carried.length) return;
+    (async () => {
+      let moved = 0;
+      const failed: Trip[] = [];
+      for (const trip of carried) {
+        let error = await saveNew(trip);
+        // The trip it was forked from may have been taken down since; keep the trip without the credit.
+        if (error && /forked_from_id/.test(error.message) && trip.forkedFromId) {
+          trip.forkedFromId = undefined;
+          error = await saveNew(trip);
+        }
+        if (!error) moved++;
+        // Already there: another tab moved it first.
+        else if (error.code !== '23505') failed.push(trip);
+      }
+      returnCarried(failed, userId);
+      if (moved) {
+        setNotice(
+          `${moved === 1 ? 'The trip' : `The ${moved} trips`} you made before signing up ${moved === 1 ? 'is' : 'are'} now saved to your account.`,
+        );
+      }
+      if (failed.length) {
+        setSyncError(`Couldn’t move ${failed.length === 1 ? 'one of your trips' : `${failed.length} of your trips`} into your account yet. We’ll try again next time you sign in on this device.`);
+      }
+      await load();
+    })();
+  }, [userId, saveNew, load]);
 
   const allTrips = useMemo(() => [...trips, ...featured], [trips]);
   const me = useMemo<User>(
@@ -362,6 +426,9 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       cloud: true,
       loading,
       syncError,
+      carried: 0,
+      notice,
+      dismissNotice: () => setNotice(null),
       currentUserId: userId,
       me,
       users: profiles.some((u) => u.id === userId) ? profiles : [me, ...profiles],
@@ -424,7 +491,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
         return data as string;
       },
     }),
-    [loading, syncError, userId, me, profiles, enqueue, db, allTrips, stats, editTrip, insertTrip, load],
+    [loading, syncError, notice, userId, me, profiles, enqueue, db, allTrips, stats, editTrip, insertTrip, load],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
