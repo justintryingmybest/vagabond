@@ -13,6 +13,7 @@ Takes about 10 minutes.
 
 1. Open **SQL Editor**, start a new query, paste the whole of [`supabase/migrations/0001_init.sql`](../supabase/migrations/0001_init.sql), and click **Run**. It should say "Success. No rows returned".
 2. Run it only once. To start over, use a fresh project.
+3. If you ran an earlier copy of that file before December 30, 2026 (one without a `trip_private` table), also run [`supabase/patches/2026-12-30-private-trip-details.sql`](../supabase/patches/2026-12-30-private-trip-details.sql). It moves booking details, expenses and votes into the members-only table. Running it twice does no harm.
 
 ## 3. Sign-in settings
 
@@ -48,7 +49,8 @@ They are baked in when the site is built, so start a new build afterwards (**Dep
 - Create an account with a name, username, email and password.
 - Their trips save to their account and show up on any device they sign in on.
 - **Invite friends** on a trip page shares a link (`tripfork.app/join/...`). Whoever opens it signs in and joins the trip as an editor. Everyone on a trip sees the others' votes, skips and bookings appear live.
-- Only the person who created a trip can publish it. Published trips show in Discover for everyone signed in, and can be shared with the **Share** button.
+- Only the person who created a trip can publish it. People outside the trip, signed in or not, only ever get the plan: places, times and booking links. Confirmation codes, prices, who paid, expenses, who owes whom, votes and who skips what stay with the trip's members, enforced by the database. Forks copy only the plan.
+- Published trips show in Discover for everyone signed in, and can be shared with the **Share** button.
 - Without an account, "Explore with sample trips" still opens the demo.
 
 ## Testing locally without a Supabase account

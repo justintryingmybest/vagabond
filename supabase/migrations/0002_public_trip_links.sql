@@ -23,6 +23,39 @@ begin
   return new;
 end $$;
 
+-- save_trip() also sets the link when a trip is published. Same as in 0001,
+-- plus p_slug; the old signature is dropped so there's one version to call.
+drop function save_trip(uuid, int, jsonb, jsonb, boolean, trip_visibility, timestamptz);
+create function save_trip(
+  p_id uuid,
+  p_version int,
+  p_doc jsonb,
+  p_private jsonb,
+  p_set_visibility boolean default false,
+  p_visibility trip_visibility default null,
+  p_published_at timestamptz default null,
+  p_slug text default null
+) returns int
+language plpgsql security invoker set search_path = public as $$
+declare v int;
+begin
+  if not can_edit_trip(p_id) then raise exception 'you can''t edit this trip'; end if;
+  update trips set
+    doc = p_doc,
+    version = version + 1,
+    visibility = case when p_set_visibility then p_visibility else visibility end,
+    published_at = case when p_set_visibility then p_published_at else published_at end,
+    slug = case when p_set_visibility and p_slug is not null then p_slug else slug end
+  where id = p_id and version = p_version
+  returning version into v;
+  if v is null then return null; end if;
+  update trip_private set doc = p_private, updated_at = now() where trip_id = p_id;
+  return v;
+end $$;
+
+revoke execute on function save_trip(uuid, int, jsonb, jsonb, boolean, trip_visibility, timestamptz, text) from public, anon;
+grant execute on function save_trip(uuid, int, jsonb, jsonb, boolean, trip_visibility, timestamptz, text) to authenticated;
+
 -- Names and handles of people who published a trip are public, like the trip.
 create policy "anyone reads authors of public trips" on profiles for select to anon
   using (exists (select 1 from trips where trips.author_id = profiles.id and trips.visibility = 'public'));

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { castVote, forkTrip, fromRow, makeSlug, toDoc, toggleSkip, uuid } from './trip-ops.ts';
+import { castVote, forkTrip, fromRow, makeSlug, privateDoc, publicDoc, toggleSkip, uuid } from './trip-ops.ts';
 import type { Trip } from './types.ts';
 
 const trip: Trip = {
@@ -63,27 +63,41 @@ test('forks keep the plan but drop the group’s bookings and skips', () => {
   assert.deepEqual(f.days[0].stops[0].booking, { status: 'to_book', url: 'https://x', provider: undefined });
 });
 
-test('trips round-trip through a database row', () => {
-  const row = {
-    id: trip.id,
-    author_id: 'a',
-    visibility: trip.visibility,
-    published_at: '2026-06-20T00:00:00+00:00',
-    forked_from_id: null,
-    doc: toDoc(trip),
-    version: 3,
-    trip_members: [
-      { user_id: 'a', role: 'owner' as const },
-      { user_id: 'b', role: 'editor' as const },
-    ],
-  };
-  assert.equal('members' in row.doc, false);
-  assert.deepEqual(fromRow(row), { ...trip, forkedFromId: undefined });
+const row = (withPrivate: boolean) => ({
+  id: trip.id,
+  author_id: 'a',
+  visibility: trip.visibility,
+  published_at: '2026-06-20T00:00:00+00:00',
+  forked_from_id: null,
+  doc: publicDoc(trip),
+  version: 3,
+  ...(withPrivate
+    ? {
+        trip_members: [
+          { user_id: 'a', role: 'owner' as const },
+          { user_id: 'b', role: 'editor' as const },
+        ],
+        trip_private: { doc: privateDoc(trip) },
+      }
+    : { trip_private: null }),
 });
 
-test('non-members see the author even without the member list', () => {
-  const t = fromRow({ id: 'x', author_id: 'a', visibility: 'public', published_at: null, forked_from_id: null, doc: toDoc(trip), version: 1 });
+test('members get the whole trip back from the two documents', () => {
+  assert.deepEqual(fromRow(row(true)), { ...trip, forkedFromId: undefined });
+});
+
+test('the public document has no private details', () => {
+  const doc = JSON.stringify(publicDoc(trip));
+  for (const secret of ['X1', 'paidById', 'skippedBy":["b"', 'Dinner?']) assert.equal(doc.includes(secret), false, secret);
+  assert.equal(doc.includes('https://x'), true);
+});
+
+test('outsiders see the plan without private details or the member list', () => {
+  const t = fromRow(row(false));
   assert.deepEqual(t.members, [{ userId: 'a', role: 'owner' }]);
+  assert.deepEqual(t.votes, []);
+  assert.deepEqual(t.days[0].stops[0].booking, { status: 'booked', url: 'https://x' });
+  assert.deepEqual(t.days[0].stops[0].skippedBy, []);
 });
 
 test('uuids are v4-shaped and unique', () => {

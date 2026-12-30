@@ -176,7 +176,8 @@ const toUser = (p: ProfileRow): User => ({
   loyalty: p.prefs?.loyalty ?? [],
 });
 
-const TRIP_SELECT = 'id, author_id, visibility, published_at, slug, forked_from_id, doc, version, trip_members(user_id, role)';
+const TRIP_SELECT =
+  'id, author_id, visibility, published_at, slug, forked_from_id, doc, version, trip_members(user_id, role), trip_private(doc)';
 
 function CloudStore({ userId, email, children }: { userId: string; email?: string; children: ReactNode }) {
   const db = supabase!;
@@ -241,6 +242,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       .channel(`trips-${userId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'trips' }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_members' }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_private' }, reload)
       .subscribe();
     return () => {
       clearTimeout(timer);
@@ -264,22 +266,22 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
           const base = server.current.get(tripId);
           if (!base) throw new Error('this trip isn’t saved yet');
           const next = fn(base.trip);
-          const { data, error } = await db
-            .from('trips')
-            .update({
-              doc: ops.toDoc(next),
-              version: base.version + 1,
-              // Only the author may publish, so send these only when they change.
-              ...(next.visibility !== base.trip.visibility || next.publishedAt !== base.trip.publishedAt
-                ? { visibility: next.visibility, published_at: next.publishedAt ?? null, slug: next.slug ?? null }
-                : {}),
-            })
-            .eq('id', tripId)
-            .eq('version', base.version)
-            .select('version');
+          const changedVisibility =
+            next.visibility !== base.trip.visibility || next.publishedAt !== base.trip.publishedAt;
+          const { data: version, error } = await db.rpc('save_trip', {
+            p_id: tripId,
+            p_version: base.version,
+            p_doc: ops.publicDoc(next),
+            p_private: ops.privateDoc(next),
+            // Only the author may publish, so send these only when they change.
+            p_set_visibility: changedVisibility,
+            p_visibility: changedVisibility ? next.visibility : null,
+            p_published_at: changedVisibility ? (next.publishedAt ?? null) : null,
+            p_slug: changedVisibility ? (next.slug ?? null) : null,
+          });
           if (error) throw error;
-          if (data.length) {
-            server.current.set(tripId, { trip: next, version: base.version + 1 });
+          if (typeof version === 'number') {
+            server.current.set(tripId, { trip: next, version });
             if (attempt > 0) setTrips((all) => all.map((t) => (t.id === tripId ? next : t)));
             return;
           }
@@ -305,12 +307,15 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
           visibility: trip.visibility,
           published_at: trip.publishedAt ?? null,
           forked_from_id: trip.forkedFromId ?? null,
-          doc: ops.toDoc(trip),
+          doc: ops.publicDoc(trip),
         });
         if (error) {
           setTrips((all) => all.filter((t) => t.id !== trip.id));
           throw error;
         }
+        // The database creates an empty private row with the trip; fill it in.
+        const priv = await db.from('trip_private').update({ doc: ops.privateDoc(trip) }).eq('trip_id', trip.id);
+        if (priv.error) throw priv.error;
         server.current.set(trip.id, { trip, version: 1 });
       });
     },
