@@ -20,7 +20,7 @@ const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const FALLBACK_STYLE: StyleSpecification = {
   version: 8,
   sources: {},
-  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#E8EDF1' } }],
+  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#ECEAF2' } }],
 };
 
 let stylePromise: Promise<StyleSpecification | string> | null = null;
@@ -225,5 +225,5 @@ export function TripMap({
 }
 
 const styles = StyleSheet.create({
-  box: { borderRadius: 14, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
+  box: { borderRadius: 20, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
 });

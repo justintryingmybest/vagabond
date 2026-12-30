@@ -6,8 +6,9 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { TripMap } from '@/components/map/trip-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { TripCover } from '@/components/trip-card';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { tripLink, useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { useDailyWeather } from '@/hooks/use-weather';
@@ -49,7 +50,7 @@ export default function TripScreen() {
   const source = trip.forkedFromId ? store.getTrip(trip.forkedFromId) : undefined;
 
   return (
-    <Screen inTabs={false} title={`${trip.coverEmoji} ${trip.title}`} subtitle={subtitle(trip)}>
+    <Screen inTabs={false} hero={<TripCover trip={trip} />}>
       <Stack.Screen options={{ title: trip.destination }} />
 
       {source ? (
@@ -223,10 +224,6 @@ function WeatherChip({ w }: { w?: DailyWeather }) {
   );
 }
 
-function subtitle(t: Trip) {
-  return `${t.destination} · ${t.startDate} to ${t.endDate}`;
-}
-
 function StopRow({
   trip,
   stop,
@@ -248,9 +245,11 @@ function StopRow({
   return (
     <Card style={[styles.stop, skipping && styles.dim]}>
       <View style={styles.stopHead}>
-        <ThemedText type="smallBold" style={{ color: theme.tint }}>
-          {index}
-        </ThemedText>
+        <View style={[styles.index, { backgroundColor: theme.tintSoft }]}>
+          <ThemedText type="smallBold" style={{ color: theme.tint }}>
+            {index}
+          </ThemedText>
+        </View>
         <View style={styles.flex}>
           <ThemedText type="smallBold">{stop.title}</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
@@ -381,14 +380,15 @@ const styles = StyleSheet.create({
   stops: { gap: Spacing.two, marginTop: Spacing.two },
   stop: { gap: Spacing.two },
   dim: { opacity: 0.55 },
-  stopHead: { flexDirection: 'row', gap: Spacing.three, alignItems: 'flex-start' },
+  stopHead: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  index: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1 },
   rowActions: { flexDirection: 'row', gap: Spacing.four },
   option: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: Radius.md,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
   },

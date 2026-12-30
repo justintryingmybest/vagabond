@@ -10,14 +10,14 @@ import { Button, Card, SectionTitle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { tripLink, useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
-import { recapSupported, renderRecap, saveImage, shareImage } from '@/lib/recap-image';
+import { MAX_STORY_PHOTOS, recapSupported, renderRecap, saveImage, shareImage } from '@/lib/recap-image';
 import { MAX_VIDEO_PHOTOS, renderRouteVideo, shareVideo, videoSupported, type VideoResult } from '@/lib/recap-video';
 import { shareLink } from '@/lib/share';
 
 type Kind = 'story' | 'sticker' | 'video';
 
 const KINDS: { id: Kind; label: string; hint: string }[] = [
-  { id: 'story', label: 'Story card', hint: 'Map, stats and up to 3 photos on one card.' },
+  { id: 'story', label: 'Story card', hint: `Map, stats and up to ${MAX_STORY_PHOTOS} photos on one card.` },
   { id: 'sticker', label: 'Sticker', hint: 'See-through route and stats. Lay it over your own photo or clip in Instagram or TikTok.' },
   {
     id: 'video',
@@ -90,7 +90,7 @@ export default function RecapScreen() {
     input.type = 'file';
     input.accept = 'image/*';
     input.multiple = true;
-    const max = kind === 'video' ? MAX_VIDEO_PHOTOS : 3;
+    const max = kind === 'video' ? MAX_VIDEO_PHOTOS : MAX_STORY_PHOTOS;
     input.onchange = () => setPhotos(Array.from(input.files ?? []).slice(0, max));
     input.click();
   };
@@ -114,7 +114,7 @@ export default function RecapScreen() {
     }
   };
   const isVideo = kind === 'video';
-  const maxPhotos = isVideo ? MAX_VIDEO_PHOTOS : 3;
+  const maxPhotos = isVideo ? MAX_VIDEO_PHOTOS : MAX_STORY_PHOTOS;
 
   return (
     <Screen inTabs={false} title="Share your trip" subtitle={trip.title}>
@@ -153,7 +153,7 @@ export default function RecapScreen() {
             {KINDS.find((k) => k.id === kind)?.hint}
           </ThemedText>
 
-          <View style={[styles.preview, { backgroundColor: kind === 'sticker' ? '#4A5A78' : theme.backgroundElement }]}>
+          <View style={[styles.preview, { backgroundColor: kind === 'sticker' ? '#6B5A7E' : theme.backgroundElement }]}>
             {isVideo ? (
               video ? (
                 <VideoPreview uri={video.url} label="Preview of the route video" />
@@ -273,7 +273,7 @@ const styles = StyleSheet.create({
   kinds: { flexDirection: 'row', gap: Spacing.two, marginTop: Spacing.three },
   kind: { borderWidth: 1, borderRadius: 22, minHeight: 44, paddingHorizontal: Spacing.three, justifyContent: 'center' },
   preview: { marginTop: Spacing.three, borderRadius: 16, alignItems: 'center', justifyContent: 'center', padding: Spacing.three, minHeight: 300 },
-  image: { width: 270, height: 480, borderRadius: 12 },
+  image: { width: 270, height: 480, borderRadius: 20 },
   center: { alignItems: 'center', gap: Spacing.three, maxWidth: 300 },
   centerText: { textAlign: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44 },

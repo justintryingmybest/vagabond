@@ -5,11 +5,12 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { TripMap } from '@/components/map/trip-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { TripCover } from '@/components/trip-card';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { usePublicTrip } from '@/data/public-trip';
 import { useTrips } from '@/data/trip-store';
-import { dateRange, recapStats, routeStops } from '@/lib/recap';
+import { recapStats, routeStops } from '@/lib/recap';
 
 export default function PublicTripScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
@@ -40,10 +41,7 @@ export default function PublicTripScreen() {
   const route = routeStops(trip);
 
   return (
-    <Screen
-      inTabs={false}
-      title={`${trip.coverEmoji} ${trip.title}`}
-      subtitle={`by @${author.handle} · ${dateRange(trip.startDate, trip.endDate)}`}>
+    <Screen inTabs={false} hero={<TripCover trip={trip} byline={`by @${author.handle}`} />}>
       <Stack.Screen options={{ title: trip.destination }} />
 
       <View style={styles.pills}>
@@ -102,7 +100,7 @@ const styles = StyleSheet.create({
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.three },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.three },
   gapTop: { marginTop: Spacing.two },
-  map: { marginTop: Spacing.three, borderRadius: 14, overflow: 'hidden' },
+  map: { marginTop: Spacing.three, borderRadius: Radius.lg, overflow: 'hidden' },
   stop: { flexDirection: 'row', gap: Spacing.two },
   time: { width: 52 },
   flex: { flex: 1 },
