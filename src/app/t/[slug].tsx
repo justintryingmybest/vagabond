@@ -2,6 +2,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { ActivityIndicator, Image, ScrollView, StyleSheet, View } from 'react-native';
 
+import { AnchorCard } from '@/components/anchor-ui';
 import { ExternalLink } from '@/components/external-link';
 import { TripMap } from '@/components/map/trip-map';
 import { Screen } from '@/components/screen';
@@ -71,8 +72,12 @@ export default function PublicTripScreen() {
         ) : null}
       </View>
       <ThemedText type="small" themeColor="textSecondary" style={styles.gapTop}>
-        Forking copies the plan into your own trip, so you can change dates and stops.
+        {trip.anchor
+          ? 'Forking copies the plan into your own trip. Plan it around your own event’s date, or leave the event out.'
+          : 'Forking copies the plan into your own trip, so you can change dates and stops.'}
       </ThemedText>
+
+      <AnchorCard trip={trip} showWarnings={false} />
 
       {route.length ? (
         <View style={styles.map}>

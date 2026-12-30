@@ -1,8 +1,9 @@
 /** "Make it yours": fork a public trip with your own dates and stops. Asks for sign-in first. */
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
+import { FlightEditor } from '@/components/flight-editor';
 import { Screen } from '@/components/screen';
 import { SignInForm } from '@/components/sign-in-form';
 import { ThemedText } from '@/components/themed-text';
@@ -12,8 +13,14 @@ import { useAuth } from '@/data/auth';
 import { usePublicTrip } from '@/data/public-trip';
 import { useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
-import { addDays, isIsoDate } from '@/lib/dates';
+import { anchorEmoji, anchorLabel, anchorWarnings, eventDate } from '@/lib/anchor';
+import { isIsoDate } from '@/lib/dates';
+import { checkFlight, flightJourneys, flightStop, tripCenter, type MyFlight } from '@/lib/flights';
+import { forkTrip, uuid, type AddedStop, type ForkOptions } from '@/lib/trip-ops';
 import type { Trip } from '@/lib/types';
+
+/** A flight the traveler is typing in: either replacing one of the author's journeys or added. */
+type Draft = MyFlight & { key: string; dayId: string; journeyId?: string };
 
 export default function ForkScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -57,6 +64,14 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
   const [startDate, setStartDate] = useState(trip.startDate);
   const [dropped, setDropped] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const anchor = trip.anchor;
+  const [keepAnchor, setKeepAnchor] = useState(true);
+  const [anchorDate, setAnchorDate] = useState(anchor?.date ?? '');
+  const [anchorTitle, setAnchorTitle] = useState('');
+  const keeping = !!anchor && keepAnchor;
+  // Without the event, its stops are left out like any skipped stop.
+  const isDropped = (stopId: string, anchorId?: string) => dropped.has(stopId) || (!!anchor && !keepAnchor && anchorId === anchor.id);
+  const isEventDay = (date: string) => keeping && date === anchor!.date;
   const toggle = (stopId: string) =>
     setDropped((d) => {
       const next = new Set(d);
@@ -72,20 +87,93 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
       else next.add(dayId);
       return next;
     });
-  // A day counts as skipped when it's switched off or none of its stops are kept.
+  const journeys = useMemo(() => flightJourneys(trip), [trip]);
+  const [mine, setMine] = useState<Draft[]>([]);
+  const editDraft = (key: string, patch: Partial<Draft>) =>
+    setMine((m) => m.map((d) => (d.key === key ? { ...d, ...patch } : d)));
+  const removeDraft = (key: string) => setMine((m) => m.filter((d) => d.key !== key));
+  /** Author's flight stops that one of your flights takes the place of. */
+  const replaced = new Set(
+    mine.flatMap((d) => journeys.find((j) => j.id === d.journeyId)?.stopIds ?? []),
+  );
+  const flightDays = new Set(mine.map((d) => d.dayId));
+  // A day counts as skipped when it's switched off, or none of its stops are kept and none of your flights land on it.
   const skippedDays = trip.days
-    .filter((d) => droppedDays.has(d.id) || (d.stops.length > 0 && d.stops.every((s) => dropped.has(s.id))))
+    .filter((d) => !isEventDay(d.date))
+    .filter(
+      (d) =>
+        droppedDays.has(d.id) ||
+        (!flightDays.has(d.id) && d.stops.length > 0 && d.stops.every((s) => isDropped(s.id, s.anchorId) || replaced.has(s.id))),
+    )
     .map((d) => d.id);
+  const dayChoices = trip.days
+    .map((d, i) => ({ id: d.id, label: `Day ${i + 1}`, i }))
+    .filter((d) => !droppedDays.has(d.id))
+    .map(({ id, label }) => ({ id, label }));
+  const useMine = (j: (typeof journeys)[number]) => {
+    setDropped((d) => {
+      const next = new Set(d);
+      for (const id of j.stopIds) next.delete(id);
+      return next;
+    });
+    setMine((m) => [...m, { key: uuid(), journeyId: j.id, dayId: j.dayId, from: j.from ?? '', to: j.to ?? '' }]);
+  };
+  const dropJourney = (j: (typeof journeys)[number], drop: boolean) =>
+    setDropped((d) => {
+      const next = new Set(d);
+      for (const id of j.stopIds) {
+        if (drop) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  const addFlight = () =>
+    setMine((m) => [...m, { key: uuid(), dayId: dayChoices[0]?.id ?? trip.days[0].id, from: '', to: '' }]);
   const dayCount = Math.max(1, trip.days.length - skippedDays.length);
   const kept = trip.days
     .filter((d) => !skippedDays.includes(d.id))
-    .reduce((n, d) => n + d.stops.filter((s) => !dropped.has(s.id)).length, 0);
+    .reduce((n, d) => n + d.stops.filter((s) => !isDropped(s.id, s.anchorId) && !replaced.has(s.id)).length, 0);
   const total = trip.days.reduce((n, d) => n + d.stops.length, 0);
   const inputStyle = [styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.background }];
 
+  /** Your flights as stops for the copy, each replacing the author's journey it stands in for. */
+  const addStops = (drafts: Draft[]): AddedStop[] => {
+    const center = tripCenter(trip);
+    return drafts.map((d) => {
+      const j = journeys.find((x) => x.id === d.journeyId);
+      const day = trip.days.find((x) => x.id === d.dayId);
+      const fallback =
+        j?.legs[0].location ?? day?.stops.find((s) => s.kind !== 'flight')?.location ?? center ?? trip.days[0].stops[0]?.location ?? { lat: 0, lng: 0 };
+      return {
+        dayId: d.dayId,
+        stop: flightStop(d, `s-${d.key}`, store.currentUserId, center, fallback),
+        ...(j ? { replaces: j.stopIds } : {}),
+      };
+    });
+  };
+  const options: ForkOptions = {
+    title,
+    startDate,
+    dropStopIds: [...dropped],
+    dropDayIds: skippedDays,
+    ...(anchor ? (keepAnchor ? { anchorDate, anchorTitle } : { dropAnchor: true }) : {}),
+  };
+  const datesOk = keeping ? isIsoDate(anchorDate) : isIsoDate(startDate);
+  // What the new trip will look like, for its dates and any clash with the event.
+  // Your flights that are filled in count too, so a late landing shows up before you create the trip.
+  const preview = datesOk
+    ? forkTrip(trip, 'preview', store.currentUserId, { ...options, addStops: addStops(mine.filter((d) => !checkFlight(d))) })
+    : undefined;
+  const warnings = preview && keeping ? anchorWarnings(preview).filter((w) => w.kind !== 'outside') : [];
+
   const create = () => {
-    if (!isIsoDate(startDate)) return setError('Enter the start date as YYYY-MM-DD, for example 2027-05-08.');
-    const newId = store.fork(trip, { title, startDate, dropStopIds: [...dropped], dropDayIds: skippedDays });
+    if (keeping && !isIsoDate(anchorDate)) return setError('Enter your event’s date as YYYY-MM-DD, for example 2027-06-12.');
+    if (!keeping && !isIsoDate(startDate)) return setError('Enter the start date as YYYY-MM-DD, for example 2027-05-08.');
+    for (const [i, d] of mine.entries()) {
+      const problem = checkFlight(d);
+      if (problem) return setError(`Your flight ${mine.length > 1 ? `${i + 1} ` : ''}needs a fix. ${problem}`);
+    }
+    const newId = store.fork(trip, { ...options, addStops: addStops(mine) });
     if (newId) router.replace({ pathname: '/trip/[id]', params: { id: newId } });
   };
 
@@ -97,42 +185,186 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
       <Card>
         <ThemedText type="smallBold">Name</ThemedText>
         <TextInput value={title} onChangeText={setTitle} style={inputStyle} accessibilityLabel="Trip name" />
-        <ThemedText type="smallBold">Start date</ThemedText>
-        <TextInput
-          value={startDate}
-          onChangeText={setStartDate}
-          placeholder="YYYY-MM-DD"
-          autoCapitalize="none"
-          style={inputStyle}
-          accessibilityLabel="Start date"
-        />
+        {keeping ? null : (
+          <>
+            <ThemedText type="smallBold">Start date</ThemedText>
+            <TextInput
+              value={startDate}
+              onChangeText={setStartDate}
+              placeholder="YYYY-MM-DD"
+              autoCapitalize="none"
+              style={inputStyle}
+              accessibilityLabel="Start date"
+            />
+          </>
+        )}
         <ThemedText type="small" themeColor="textSecondary">
-          {isIsoDate(startDate)
-            ? `${dayCount} days, ${formatRange(startDate, addDays(startDate, dayCount - 1))}. Skipped days are taken out and the rest move up.`
-            : `Every day moves with it, so the plan stays in order.`}
+          {preview
+            ? `${preview.days.length} days, ${formatRange(preview.startDate, preview.endDate)}.${skippedDays.length ? ' Skipped days are taken out and the rest move up.' : ''}`
+            : keeping
+              ? 'The trip moves with your event’s date, so the plan stays in order.'
+              : `Every day moves with it, so the plan stays in order.`}
         </ThemedText>
       </Card>
+
+      {anchor ? (
+        <>
+          <SectionTitle>Built around</SectionTitle>
+          <Card>
+            <ThemedText type="smallBold">{`${anchorEmoji(anchor.kind)} ${anchor.title}`}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              {`${eventDate(anchor.date)}${anchor.startTime ? ` at ${anchor.startTime}` : ''}${anchor.area ? ` · ${anchor.area}` : ''}. The trip was planned around this ${anchorLabel(anchor.kind).toLowerCase()}.`}
+            </ThemedText>
+            <View style={styles.choices}>
+              <Choice label={`I have my own ${anchorLabel(anchor.kind).toLowerCase()}`} on={keepAnchor} onPress={() => setKeepAnchor(true)} />
+              <Choice label="Plan without it" on={!keepAnchor} onPress={() => setKeepAnchor(false)} />
+            </View>
+            {keepAnchor ? (
+              <>
+                <ThemedText type="smallBold">{`Your ${anchorLabel(anchor.kind).toLowerCase()}’s date`}</ThemedText>
+                <TextInput
+                  value={anchorDate}
+                  onChangeText={setAnchorDate}
+                  placeholder="YYYY-MM-DD"
+                  autoCapitalize="none"
+                  style={inputStyle}
+                  accessibilityLabel="Event date"
+                />
+                <ThemedText type="smallBold">Name it (optional)</ThemedText>
+                <TextInput
+                  value={anchorTitle}
+                  onChangeText={setAnchorTitle}
+                  placeholder={anchor.title}
+                  style={inputStyle}
+                  accessibilityLabel="Event name"
+                />
+                <ThemedText type="small" themeColor="textSecondary">
+                  It stays locked on that date, and every other day keeps its place around it.
+                </ThemedText>
+                {warnings.map((w) => (
+                  <ThemedText key={`${w.kind}-${w.stopId ?? ''}`} type="small" style={{ color: theme.warning }}>
+                    {`⚠️ ${w.message}`}
+                  </ThemedText>
+                ))}
+              </>
+            ) : (
+              <ThemedText type="small" themeColor="textSecondary">
+                Its stops are left out and days with nothing else are skipped. Pick your start date above.
+              </ThemedText>
+            )}
+          </Card>
+        </>
+      ) : null}
+
+      <SectionTitle>Flights</SectionTitle>
+      <ThemedText type="small" themeColor="textSecondary" style={styles.gapBottom}>
+        {journeys.length
+          ? `Flying from somewhere else? Swap in your own flights, or remove ${authorName}’s.`
+          : 'Add the flights that get you there and home.'}
+      </ThemedText>
+      {journeys.map((j) => {
+        const draft = mine.find((d) => d.journeyId === j.id);
+        const dayIndex = trip.days.findIndex((d) => d.id === j.dayId);
+        const dayOff = droppedDays.has(j.dayId);
+        const removed = !draft && j.stopIds.every((id) => dropped.has(id));
+        return (
+          <Card key={j.id} style={styles.day}>
+            <View style={styles.dayHead}>
+              <View style={styles.flex}>
+                <ThemedText type="small" themeColor="textSecondary">
+                  {`Day ${dayIndex + 1}${draft ? ` · ${authorName}’s flight, replaced` : dayOff ? ' · day skipped' : removed ? ' · removed' : ''}`}
+                </ThemedText>
+                {j.legs.map((s) => (
+                  <ThemedText
+                    key={s.id}
+                    type="smallBold"
+                    themeColor={draft || dayOff || removed ? 'textSecondary' : 'text'}
+                    style={draft || dayOff || removed ? styles.struck : undefined}>
+                    {s.title}
+                  </ThemedText>
+                ))}
+              </View>
+            </View>
+            {dayOff ? null : draft ? (
+              <>
+                <FlightEditor
+                  value={draft}
+                  onChange={(v) => editDraft(draft.key, v)}
+                  dayId={draft.dayId}
+                  onDay={(dayId) => editDraft(draft.key, { dayId })}
+                  days={dayChoices}
+                />
+                <ThemedText type="small" themeColor="textSecondary">
+                  Check the stops around this flight too, like rides to and from the airport.
+                </ThemedText>
+                <View style={styles.rowActions}>
+                  <TextAction label={`Keep ${authorName}’s flight`} onPress={() => removeDraft(draft.key)} />
+                </View>
+              </>
+            ) : (
+              <View style={styles.rowActions}>
+                {removed ? (
+                  <TextAction label="Keep it" onPress={() => dropJourney(j, false)} />
+                ) : (
+                  <>
+                    <TextAction label="Use my own flight" onPress={() => useMine(j)} />
+                    <TextAction label="Remove" onPress={() => dropJourney(j, true)} />
+                  </>
+                )}
+              </View>
+            )}
+          </Card>
+        );
+      })}
+      {mine
+        .filter((d) => !d.journeyId)
+        .map((d) => (
+          <Card key={d.key} style={styles.day}>
+            <ThemedText type="smallBold">Your flight</ThemedText>
+            <FlightEditor
+              value={d}
+              onChange={(v) => editDraft(d.key, v)}
+              dayId={d.dayId}
+              onDay={(dayId) => editDraft(d.key, { dayId })}
+              days={dayChoices}
+            />
+            <View style={styles.rowActions}>
+              <TextAction label="Remove" onPress={() => removeDraft(d.key)} />
+            </View>
+          </Card>
+        ))}
+      <View style={styles.rowActions}>
+        <TextAction label="+ Add a flight" onPress={addFlight} />
+      </View>
 
       <SectionTitle>{`Stops · keeping ${kept} of ${total}`}</SectionTitle>
       {trip.days.map((day, i) => (
         <Card key={day.id} style={styles.day}>
           <View style={styles.dayHead}>
             <ThemedText type="smallBold" themeColor="textSecondary" style={styles.flex}>{`Day ${i + 1}${day.title ? ` · ${day.title}` : ''}`}</ThemedText>
-            <Pressable accessibilityRole="button" onPress={() => toggleDay(day.id)} hitSlop={8}>
-              <ThemedText type="small" themeColor="tint">
-                {skippedDays.includes(day.id) ? 'Keep day' : 'Skip day'}
+            {isEventDay(day.date) ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                🔒 Event day
               </ThemedText>
-            </Pressable>
+            ) : (
+              <Pressable accessibilityRole="button" onPress={() => toggleDay(day.id)} hitSlop={8}>
+                <ThemedText type="small" themeColor="tint">
+                  {skippedDays.includes(day.id) ? 'Keep day' : 'Skip day'}
+                </ThemedText>
+              </Pressable>
+            )}
           </View>
           {day.stops.map((s) => {
-            const dayOff = droppedDays.has(day.id);
-            const keep = !dayOff && !dropped.has(s.id);
+            const dayOff = droppedDays.has(day.id) && !isEventDay(day.date);
+            const fixed = !!anchor && s.anchorId === anchor.id;
+            const swapped = replaced.has(s.id);
+            const keep = !dayOff && !swapped && !isDropped(s.id, s.anchorId);
             return (
               <Pressable
                 key={s.id}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: keep }}
-                disabled={dayOff}
+                disabled={dayOff || fixed || swapped}
                 onPress={() => toggle(s.id)}
                 style={styles.stop}>
                 <View
@@ -146,7 +378,7 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
                   {s.title}
                 </ThemedText>
                 <ThemedText type="small" themeColor="textSecondary">
-                  {keep ? 'Keep' : 'Skip'}
+                  {fixed ? (keep ? '🔒 Event' : 'Left out') : swapped ? 'Yours instead' : keep ? 'Keep' : 'Skip'}
                 </ThemedText>
               </Pressable>
             );
@@ -169,6 +401,31 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
   );
 }
 
+function Choice({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: on }}
+      onPress={onPress}
+      style={[styles.choice, { borderColor: on ? theme.tint : theme.border, backgroundColor: on ? theme.tintSoft : 'transparent' }]}>
+      <ThemedText type="small" style={on ? { color: theme.tint } : undefined}>
+        {label}
+      </ThemedText>
+    </Pressable>
+  );
+}
+
+function TextAction({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={8}>
+      <ThemedText type="smallBold" themeColor="tint">
+        {label}
+      </ThemedText>
+    </Pressable>
+  );
+}
+
 const formatRange = (a: string, b: string) => {
   const f = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
   return `${f(a)} to ${f(b)}`;
@@ -182,6 +439,11 @@ const styles = StyleSheet.create({
   check: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   tick: { color: '#fff', fontSize: 13, lineHeight: 16, fontWeight: 700 },
   flex: { flex: 1 },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  choice: { borderWidth: 1.5, borderRadius: 999, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, minHeight: 44, justifyContent: 'center' },
   actions: { flexDirection: 'row', gap: Spacing.two, marginTop: Spacing.four },
   gapTop: { marginTop: Spacing.two },
+  gapBottom: { marginBottom: Spacing.two },
+  rowActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three, marginTop: Spacing.one },
+  struck: { textDecorationLine: 'line-through' },
 });

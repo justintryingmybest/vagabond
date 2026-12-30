@@ -39,6 +39,40 @@ export type TripEvent = {
   when: string;
 };
 
+export type AnchorKind = 'wedding' | 'celebration' | 'concert' | 'sports' | 'conference' | 'other';
+
+/**
+ * The one thing a trip is planned around, at a set date, time and place
+ * (a wedding, a concert, a conference). Its stops are locked: weather swaps,
+ * suggestions and date changes plan around them instead of moving them.
+ *
+ * Private by default. Signed-out visitors of a published trip see only the
+ * kind, date and rough area; the title, venue, notes and exact pin are kept
+ * for members (see publicDoc() in src/lib/trip-ops.ts).
+ */
+export type TripAnchor = {
+  id: string;
+  kind: AnchorKind;
+  title: string;
+  /** YYYY-MM-DD, local to the event. */
+  date: string;
+  /** Local "HH:MM". */
+  startTime?: string;
+  endTime?: string;
+  location: LatLng;
+  venue?: string;
+  /** Town or region, safe to show publicly, e.g. "Near Loznica, Serbia". */
+  area?: string;
+  notes?: string;
+  /** Hide title, venue, notes and the exact pin from people outside the trip. Defaults to true. */
+  private?: boolean;
+  /**
+   * Later: the shared event that every guest's own trip points at, so a
+   * wedding's guests each plan their own days around the same event.
+   */
+  sharedEventId?: string;
+};
+
 export type MemberRole = 'owner' | 'editor' | 'viewer';
 
 export type TripMember = { userId: string; role: MemberRole };
@@ -62,6 +96,18 @@ export type Booking = {
   paidById?: string;
 };
 
+/** Structured details of a flight the traveler typed in (see src/lib/flights.ts). */
+export type FlightInfo = {
+  /** 3-letter airport codes. */
+  from: string;
+  to: string;
+  number?: string;
+  /** Local landing time "HH:MM". The stop's startTime is the departure. */
+  arriveTime?: string;
+  /** True when it lands the day after the stop's day (overnight flights). */
+  arrivesNextDay?: boolean;
+};
+
 export type Stop = {
   id: string;
   title: string;
@@ -82,6 +128,10 @@ export type Stop = {
    * src/lib/photos.ts. Not copied when forking.
    */
   photos?: string[];
+  /** Set on the stops that are the trip's fixed event (trip.anchor.id). Locked in place. */
+  anchorId?: string;
+  /** Set on flights the traveler typed in themselves. */
+  flight?: FlightInfo;
 };
 
 export type Day = { id: string; date: string; title?: string; stops: Stop[] };
@@ -127,6 +177,8 @@ export type Trip = {
   /** The trip this one was forked from, for attribution and fork counts. */
   forkedFromId?: string;
   event?: TripEvent;
+  /** What this trip is built around, if anything. */
+  anchor?: TripAnchor;
   authorId: string;
   members: TripMember[];
   days: Day[];

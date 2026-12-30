@@ -3,6 +3,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { AnchorCard } from '@/components/anchor-ui';
 import { TripMap } from '@/components/map/trip-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
@@ -138,6 +139,8 @@ export default function TripScreen() {
           />
         ))}
       </View>
+
+      <AnchorCard trip={trip} me={store.currentUserId} showWarnings={isMember} />
 
       <Itinerary trip={trip} interactive={isMember} />
 
@@ -286,6 +289,7 @@ function StopRow({
             }`}
           />
         ) : null}
+        {stop.anchorId ? <Pill tone="tint" label="🔒 Fixed event" /> : null}
         {stop.skippedBy.length > 0 ? (
           <Pill label={`Skipping: ${stop.skippedBy.map(store.userName).join(', ')}`} />
         ) : null}
