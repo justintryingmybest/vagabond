@@ -23,6 +23,7 @@ export default function TripScreen() {
   const store = useTrips();
   const trip = store.getTrip(id);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
+  const [inviteShown, setInviteShown] = useState(false);
 
   if (!trip && store.loading) {
     return (
@@ -42,6 +43,9 @@ export default function TripScreen() {
 
   const isMember = trip.members.some((m) => m.userId === store.currentUserId);
   const isOwner = trip.authorId === store.currentUserId;
+  const canEdit = trip.members.some(
+    (m) => m.userId === store.currentUserId && (m.role === 'owner' || m.role === 'editor'),
+  );
   const source = trip.forkedFromId ? store.getTrip(trip.forkedFromId) : undefined;
 
   return (
@@ -67,14 +71,18 @@ export default function TripScreen() {
         {isOwner && !trip.publishedAt ? (
           <Button variant="secondary" label="Publish trip" onPress={() => store.publish(trip.id)} />
         ) : null}
-        {store.cloud && isMember ? (
+        {store.cloud && canEdit ? (
           <Button
             variant="secondary"
             label="Invite friends"
             onPress={async () => {
               try {
                 const link = await store.inviteLink(trip.id);
-                if (link) setShareStatus(await shareLink(link, `Plan ${trip.title} with me on TripFork`));
+                if (link) {
+                  const status = await shareLink(link, `Plan ${trip.title} with me on TripFork`);
+                  setShareStatus(`${status ?? 'Invite link shared'}. Anyone with the link can join and edit this trip for 14 days.`);
+                  setInviteShown(true);
+                }
               } catch (e) {
                 setShareStatus(`Couldn’t make an invite link: ${(e as Error).message}`);
               }
@@ -95,6 +103,22 @@ export default function TripScreen() {
         <ThemedText type="small" themeColor="textSecondary" style={styles.gapTop}>
           {shareStatus}
         </ThemedText>
+      ) : null}
+      {inviteShown && isOwner ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={async () => {
+            try {
+              const link = await store.resetInvite(trip.id);
+              if (link) setShareStatus(`Old invite links no longer work. ${(await shareLink(link, `Plan ${trip.title} with me on TripFork`)) ?? 'New link shared'}.`);
+            } catch (e) {
+              setShareStatus(`Couldn’t reset the link: ${(e as Error).message}`);
+            }
+          }}>
+          <ThemedText type="small" themeColor="tint" style={styles.gapTop}>
+            Sent it to the wrong person? Reset invite link
+          </ThemedText>
+        </Pressable>
       ) : null}
 
       <SectionTitle>Travelers</SectionTitle>

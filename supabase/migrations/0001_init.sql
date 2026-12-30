@@ -27,7 +27,7 @@ create table profiles (
   handle text unique not null check (handle ~ '^[a-z0-9_]{2,30}$'),
   name text not null check (char_length(name) between 1 and 60),
   -- { interests: string[], lodging: string, loyalty: string[] }
-  prefs jsonb not null default '{}',
+  prefs jsonb not null default '{}' check (octet_length(prefs::text) <= 4000),
   created_at timestamptz not null default now()
 );
 
@@ -45,19 +45,14 @@ begin
     h := base || '_' || substr(md5(random()::text), 1, 4);
   end loop;
   insert into profiles (id, handle, name)
-  values (new.id, h, coalesce(nullif(trim(new.raw_user_meta_data->>'name'), ''), h));
+  values (new.id, h, left(coalesce(nullif(trim(new.raw_user_meta_data->>'name'), ''), h), 60));
   return new;
 end $$;
 
 create trigger on_auth_user_created after insert on auth.users
   for each row execute function handle_new_user();
 
-alter table profiles enable row level security;
--- Beta: any signed-in traveler can see names and handles (needed to show
--- co-travelers and the leaderboard).
-create policy "signed-in users read profiles" on profiles for select to authenticated using (true);
-create policy "users edit own profile" on profiles for update to authenticated
-  using (id = auth.uid()) with check (id = auth.uid());
+-- Profile access rules are further down, after the trip tables they use.
 
 -- Trips ----------------------------------------------------------------------
 
@@ -68,8 +63,8 @@ create table trips (
   published_at timestamptz,
   -- The trip this was copied from. Text, because the app's built-in example
   -- trips have ids like 't-lisbon' that aren't rows here.
-  forked_from_id text,
-  doc jsonb not null,
+  forked_from_id text check (char_length(forked_from_id) <= 64),
+  doc jsonb not null check (octet_length(doc::text) <= 200000),
   version int not null default 1,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -81,7 +76,7 @@ create index on trips (forked_from_id);
 --   stops: { [stopId]: { skippedBy: string[], booking: Booking } } }
 create table trip_private (
   trip_id uuid primary key references trips on delete cascade,
-  doc jsonb not null default '{}',
+  doc jsonb not null default '{}' check (octet_length(doc::text) <= 200000),
   updated_at timestamptz not null default now()
 );
 
@@ -132,9 +127,12 @@ create index on trip_members (user_id);
 
 -- Invite codes live apart from trips so that publishing a trip doesn't
 -- reveal the code that lets people join it.
+-- Codes are 128 random bits, expire after 14 days, and can be reset by the
+-- trip's author.
 create table trip_invites (
   trip_id uuid primary key references trips on delete cascade,
-  code text unique not null default substr(replace(gen_random_uuid()::text, '-', ''), 1, 12)
+  code text unique not null default replace(gen_random_uuid()::text, '-', ''),
+  created_at timestamptz not null default now()
 );
 
 create or replace function is_trip_member(t uuid) returns boolean
@@ -162,6 +160,28 @@ end $$;
 
 create trigger trip_created after insert on trips
   for each row execute function on_trip_created();
+
+-- Abuse limits on new trips: at most 50 a day per person, and a fork must
+-- name a trip the person can actually see (or a built-in example, 't-...'),
+-- so nobody can inflate someone else's fork count with made-up ids.
+create or replace function check_new_trip() returns trigger
+language plpgsql security invoker set search_path = public as $$
+begin
+  if (select count(*) from trips where author_id = new.author_id
+      and created_at > now() - interval '1 day') >= 50 then
+    raise exception 'too many new trips today, try again tomorrow';
+  end if;
+  if new.forked_from_id is not null and new.forked_from_id !~ '^t-[a-z0-9-]{1,40}$' then
+    if new.forked_from_id !~ '^[0-9a-f-]{36}$'
+       or not exists (select 1 from trips where id = new.forked_from_id::uuid) then
+      raise exception 'forked_from_id must be a trip you can see';
+    end if;
+  end if;
+  return new;
+end $$;
+
+create trigger trip_check_new before insert on trips
+  for each row execute function check_new_trip();
 
 -- Editors can change the plan; only the author can change who sees it.
 create or replace function guard_trip_update() returns trigger
@@ -196,14 +216,15 @@ alter table trip_members enable row level security;
 create policy "members see each other" on trip_members for select to authenticated
   using (is_trip_member(trip_id));
 -- Leave a trip yourself, or remove someone from a trip you own.
+-- The author can't be removed (delete the trip instead).
 create policy "leave or remove" on trip_members for delete to authenticated
   using (
-    (user_id = auth.uid() and role <> 'owner')
-    or exists (select 1 from trips where id = trip_id and author_id = auth.uid())
+    role <> 'owner'
+    and (user_id = auth.uid()
+         or exists (select 1 from trips where id = trip_id and author_id = auth.uid()))
   );
-create policy "owners change roles" on trip_members for update to authenticated
-  using (exists (select 1 from trips where id = trip_id and author_id = auth.uid()));
--- New members are added only by the triggers and join_trip() below.
+-- New members are added only by the triggers and join_trip() below, and
+-- nobody can change a membership row in place (no update policy).
 
 alter table trip_private enable row level security;
 create policy "members read private details" on trip_private for select to authenticated
@@ -214,8 +235,8 @@ create policy "editors write private details" on trip_private for update to auth
 -- trip_private comes back empty rather than as an error).
 
 alter table trip_invites enable row level security;
-create policy "members see invite code" on trip_invites for select to authenticated
-  using (is_trip_member(trip_id));
+create policy "editors see invite code" on trip_invites for select to authenticated
+  using (can_edit_trip(trip_id));
 
 -- Join a trip from an invite link. Returns the trip id.
 create or replace function join_trip(invite text) returns uuid
@@ -223,8 +244,9 @@ language plpgsql security definer set search_path = public as $$
 declare t uuid;
 begin
   if auth.uid() is null then raise exception 'sign in first'; end if;
-  select trip_id into t from trip_invites where code = invite;
-  if t is null then raise exception 'invite link not found'; end if;
+  select trip_id into t from trip_invites
+    where code = invite and created_at > now() - interval '14 days';
+  if t is null then raise exception 'this invite link is invalid or has expired; ask for a new one'; end if;
   insert into trip_members (trip_id, user_id, role) values (t, auth.uid(), 'editor')
     on conflict do nothing;
   return t;
@@ -264,10 +286,93 @@ grant execute on function save_trip(uuid, int, jsonb, jsonb, boolean, trip_visib
 create or replace function fork_stats()
 returns table (trip_id text, total int, recent int)
 language sql security definer stable set search_path = public as $$
-  select forked_from_id, count(*)::int,
-         count(*) filter (where created_at > now() - interval '7 days')::int
-  from trips where forked_from_id is not null group by forked_from_id
+  -- Counts people, not rows, and only for public trips and built-in examples.
+  select f.forked_from_id, count(distinct f.author_id)::int,
+         count(distinct f.author_id) filter (where f.created_at > now() - interval '7 days')::int
+  from trips f
+  where f.forked_from_id is not null
+    and (f.forked_from_id like 't-%'
+         or exists (select 1 from trips s where s.id::text = f.forked_from_id and s.visibility = 'public'))
+  group by f.forked_from_id
 $$;
+
+-- The current invite code for a trip (editors only). An expired code is
+-- replaced with a new one.
+create or replace function trip_invite_code(t uuid) returns text
+language plpgsql security definer set search_path = public as $$
+declare c text;
+begin
+  if not can_edit_trip(t) then raise exception 'only people who can edit this trip can invite'; end if;
+  update trip_invites set code = replace(gen_random_uuid()::text, '-', ''), created_at = now()
+    where trip_id = t and created_at <= now() - interval '14 days';
+  select code into c from trip_invites where trip_id = t;
+  return c;
+end $$;
+
+-- Make every earlier invite link for a trip stop working (author only).
+create or replace function reset_trip_invite(t uuid) returns text
+language plpgsql security definer set search_path = public as $$
+declare c text;
+begin
+  if not exists (select 1 from trips where id = t and author_id = auth.uid()) then
+    raise exception 'only the trip''s author can reset its invite link';
+  end if;
+  update trip_invites set code = replace(gen_random_uuid()::text, '-', ''), created_at = now()
+    where trip_id = t returning code into c;
+  return c;
+end $$;
+
+-- Profiles ------------------------------------------------------------------
+
+-- People you share a trip with, and authors of public trips.
+create or replace function can_see_profile(p uuid) returns boolean
+language sql security definer stable set search_path = public as $$
+  select p = auth.uid()
+    or exists (select 1 from trip_members a join trip_members b on a.trip_id = b.trip_id
+               where a.user_id = auth.uid() and b.user_id = p)
+    or exists (select 1 from trips where author_id = p and visibility = 'public')
+$$;
+
+alter table profiles enable row level security;
+create policy "see people you travel with and public authors" on profiles for select to authenticated
+  using (can_see_profile(id));
+create policy "users edit own profile" on profiles for update to authenticated
+  using (id = auth.uid()) with check (id = auth.uid());
+-- Other people only ever see your name and username. Your preferences come
+-- from my_prefs(), and you can change only your name, username and
+-- preferences.
+revoke select, insert, update, delete on profiles from anon, authenticated;
+grant select (id, handle, name) on profiles to authenticated;
+grant update (handle, name, prefs) on profiles to authenticated;
+
+create or replace function my_prefs() returns jsonb
+language sql security definer stable set search_path = public as $$
+  select prefs from profiles where id = auth.uid()
+$$;
+
+-- Delete your account: your profile, the trips you created (for everyone on
+-- them), and your place on other people's trips.
+create or replace function delete_my_account() returns void
+language plpgsql security definer set search_path = public, auth as $$
+begin
+  if auth.uid() is null then raise exception 'sign in first'; end if;
+  delete from auth.users where id = auth.uid();
+end $$;
+
+revoke execute on function trip_invite_code(uuid) from public, anon;
+grant execute on function trip_invite_code(uuid) to authenticated;
+revoke execute on function reset_trip_invite(uuid) from public, anon;
+grant execute on function reset_trip_invite(uuid) to authenticated;
+revoke execute on function my_prefs() from public, anon;
+grant execute on function my_prefs() to authenticated;
+revoke execute on function delete_my_account() from public, anon;
+grant execute on function delete_my_account() to authenticated;
+-- Internal helpers and triggers aren't part of the API.
+revoke execute on function handle_new_user() from public, anon, authenticated;
+revoke execute on function on_trip_created() from public, anon, authenticated;
+revoke execute on function guard_trip_update() from public, anon, authenticated;
+revoke execute on function strip_private_from_trip() from public, anon, authenticated;
+revoke execute on function check_new_trip() from public, anon, authenticated;
 
 revoke execute on function join_trip(text) from public, anon;
 grant execute on function join_trip(text) to authenticated;

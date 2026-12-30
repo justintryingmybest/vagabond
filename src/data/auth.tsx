@@ -7,6 +7,10 @@ import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { supabase } from '@/lib/supabase';
+import { siteUrl } from '@/lib/supabase-config';
+
+/** Keep in sync with Supabase: Authentication > Sign In / Providers > Email > Minimum password length. */
+export const MIN_PASSWORD = 10;
 
 type Auth = {
   /** Supabase settings are present in this build. */
@@ -26,6 +30,14 @@ type Auth = {
     handle: string,
   ) => Promise<{ error: string | null; needsConfirmation: boolean }>;
   signOut: () => Promise<void>;
+  /** Email a password reset link. Returns an error message, or null. */
+  sendPasswordReset: (email: string) => Promise<string | null>;
+  /** Set a new password for the signed-in user (after a reset link). */
+  updatePassword: (password: string) => Promise<string | null>;
+  /** Opened the site from a password reset link. */
+  recovering: boolean;
+  /** Permanently delete the account, its profile and the trips it created. */
+  deleteAccount: () => Promise<string | null>;
 };
 
 const Ctx = createContext<Auth | null>(null);
@@ -34,6 +46,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(!!supabase);
   const [demo, setDemo] = useState(!supabase);
+  const [recovering, setRecovering] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -41,7 +54,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(data.session);
       setLoading(false);
     });
-    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+    const { data } = supabase.auth.onAuthStateChange((event, s) => {
+      setSession(s);
+      if (event === 'PASSWORD_RECOVERY') setRecovering(true);
+    });
     return () => data.subscription.unsubscribe();
   }, []);
 
@@ -50,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cloudAvailable: !!supabase,
       session,
       loading,
+      recovering,
       demo: demo || !supabase,
       setDemo: (on) => setDemo(on || !supabase),
       signIn: async (email, password) => {
@@ -63,7 +80,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          options: { data: { name: name.trim(), handle: handle.trim().toLowerCase() } },
+          options: {
+            data: { name: name.trim(), handle: handle.trim().toLowerCase() },
+            emailRedirectTo: siteUrl,
+          },
         });
         if (error) return { error: friendly(error.message), needsConfirmation: false };
         setDemo(false);
@@ -73,8 +93,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await supabase?.auth.signOut();
         setDemo(!supabase);
       },
+      sendPasswordReset: async (email) => {
+        if (!supabase) return 'Sign-in is not set up yet.';
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: `${siteUrl}/reset-password`,
+        });
+        return error ? friendly(error.message) : null;
+      },
+      updatePassword: async (password) => {
+        if (!supabase) return 'Sign-in is not set up yet.';
+        if (password.length < MIN_PASSWORD) return `Use a password of at least ${MIN_PASSWORD} characters.`;
+        const { error } = await supabase.auth.updateUser({ password });
+        if (!error) setRecovering(false);
+        return error ? friendly(error.message) : null;
+      },
+      deleteAccount: async () => {
+        if (!supabase) return 'Sign-in is not set up yet.';
+        const { error } = await supabase.rpc('delete_my_account');
+        if (error) return error.message;
+        // The account is gone; clear the saved session on this device too.
+        await supabase.auth.signOut({ scope: 'local' });
+        setDemo(false);
+        return null;
+      },
     }),
-    [session, loading, demo],
+    [session, loading, demo, recovering],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -89,7 +132,9 @@ export function useAuth(): Auth {
 function friendly(msg: string): string {
   if (/invalid login credentials/i.test(msg)) return 'That email and password don’t match.';
   if (/already registered/i.test(msg)) return 'That email already has an account. Try signing in.';
-  if (/password should be at least/i.test(msg)) return 'Use a password of at least 6 characters.';
+  if (/password should be at least/i.test(msg)) return `Use a password of at least ${MIN_PASSWORD} characters.`;
+  if (/password should contain/i.test(msg)) return 'Use a mix of letters and numbers in your password.';
+  if (/rate limit|too many/i.test(msg)) return 'Too many attempts. Wait a few minutes and try again.';
   if (/email not confirmed/i.test(msg)) return 'Confirm your email first, using the link we sent.';
   return msg;
 }

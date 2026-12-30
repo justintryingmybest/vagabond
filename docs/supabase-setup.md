@@ -2,7 +2,7 @@
 
 TripFork stores accounts and trips in [Supabase](https://supabase.com). The free plan is enough for the friends beta (500 MB database, 50,000 monthly active users). Free projects pause after a week with no activity; un-pause from the dashboard if that happens. Until the steps below are done, the app runs in demo mode with sample trips, exactly as before.
 
-Takes about 10 minutes.
+Takes about 30 minutes, most of it the email setup in step 3.
 
 ## 1. Create the project
 
@@ -13,16 +13,34 @@ Takes about 10 minutes.
 
 1. Open **SQL Editor**, start a new query, paste the whole of [`supabase/migrations/0001_init.sql`](../supabase/migrations/0001_init.sql), and click **Run**. It should say "Success. No rows returned".
 2. Run it only once. To start over, use a fresh project.
-3. If you ran an earlier copy of that file before December 30, 2026 (one without a `trip_private` table), also run [`supabase/patches/2026-12-30-private-trip-details.sql`](../supabase/patches/2026-12-30-private-trip-details.sql). It moves booking details, expenses and votes into the members-only table. Running it twice does no harm.
 
-## 3. Sign-in settings
+## 3. Sign-in and security settings
 
-Supabase's built-in email sender only delivers to members of your Supabase team and only 2 emails an hour, so for the beta, accounts are email + password with no confirmation email:
+Do all of this before friends sign up.
 
-1. **Authentication > Sign In / Providers > Email**: keep Email enabled, turn **Confirm email** off, and save.
-2. **Authentication > URL Configuration**: set **Site URL** to `https://tripfork.app` and add `https://tripfork.app/**` under **Redirect URLs** (plus `https://*.workers.dev/**` if you want Cloudflare preview builds to sign in too).
+**Email (so people must own the address they sign up with, and can reset a forgotten password).** Supabase's built-in sender only reaches members of your Supabase team, 2 emails an hour, so connect a free sender. Resend's free plan (3,000 emails a month, 100 a day) is plenty:
 
-Later, to send real emails (confirmations, password resets, magic links), connect a free email sender such as Resend or Brevo under **Authentication > Emails > SMTP Settings**, then turn Confirm email back on. The app already handles the "check your email" step.
+1. Sign up at https://resend.com, add the domain `tripfork.app`, and add the DNS records it shows (SPF, DKIM, and optionally DMARC) in **Cloudflare > tripfork.app > DNS**. Wait for Resend to show the domain as verified.
+2. In Resend, create an API key with "Sending access".
+3. In Supabase, **Authentication > Emails > SMTP Settings**: turn on custom SMTP. Host `smtp.resend.com`, port `465`, username `resend`, password = the Resend API key, sender email `hello@tripfork.app`, sender name `TripFork`.
+4. **Authentication > Sign In / Providers > Email**: keep Email on, turn **Confirm email** on, and keep **Secure email change** and **Secure password change** on.
+
+**Passwords.** Same page: set **Minimum password length** to `10` (the app asks for 10 too) and **Password requirements** to letters and digits.
+
+**Links.** **Authentication > URL Configuration**: set **Site URL** to `https://tripfork.app` and add `https://tripfork.app/**` under **Redirect URLs** (plus `https://*.workers.dev/**` if you want Cloudflare preview builds to sign in too).
+
+**Everything else off.** Leave **Allow anonymous sign-ins** off and every other provider (phone, social logins) off. Keep the default **Rate Limits** (Authentication > Rate Limits); they cap sign-ups, sign-ins and emails per hour.
+
+What the database already enforces, whatever an app or attacker sends:
+
+- People outside a trip, signed in or not, only see the plan of a published trip. Booking codes, prices, payers, expenses, votes and skips are members-only.
+- Other people only ever see your name and username: never your email or your preferences. Signed-in people can see profiles only of people they share a trip with, and of authors of published trips.
+- Invite links are 128-bit random codes. They stop working after 14 days, and the trip's author can reset them at once ("Reset invite link" after inviting). Only people who can edit a trip can invite.
+- Nobody can add themself to a trip, change someone's role, remove a trip's author, or edit or delete a trip they don't belong to. Only the author can publish.
+- Limits against abuse: 50 new trips a day per person, 200 KB per trip, and fork counts count each person once.
+- **Delete my account** (Profile) removes the account, its profile, its trips and its place on other people's trips.
+
+Can wait until after the friends beta: a CAPTCHA on sign-up (Cloudflare Turnstile, needs app work for iOS), optional two-step sign-in (TOTP), and leaked-password checks (a paid Supabase feature).
 
 ## 4. Connect the app
 

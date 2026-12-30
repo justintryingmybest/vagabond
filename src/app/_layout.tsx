@@ -36,6 +36,7 @@ function Routes() {
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
       </Stack.Protected>
       <Stack.Screen name="join/[code]" options={{ title: 'Join trip', headerBackTitle: 'Back' }} />
+      <Stack.Screen name="reset-password" options={{ title: 'Reset password' }} />
     </Stack>
   );
 }

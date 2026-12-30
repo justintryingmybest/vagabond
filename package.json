@@ -19,7 +19,7 @@
     "expo-symbols": "~58.0.4",
     "expo-system-ui": "~58.0.7",
     "expo-web-browser": "~58.0.7",
-    "maplibre-gl": "^5.24.0",
+    "maplibre-gl": "^5.24.2",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
@@ -46,5 +46,11 @@
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test src/lib/*.test.ts"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "node-forge": "^1.7.0",
+    "ws@7": "^7.5.16",
+    "ws@8": "^8.23.4",
+    "terser": "^5.51.4"
+  }
 }

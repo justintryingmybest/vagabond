@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
@@ -36,6 +37,8 @@ export default function ProfileScreen() {
   const store = useTrips();
   const auth = useAuth();
   const theme = useTheme();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const { me } = store;
   const passport = passportFor(me.id, store.trips, store.forkCounts);
   const board = leaderboard(store.users, store.trips, store.forkCounts);
@@ -195,7 +198,26 @@ export default function ProfileScreen() {
               : 'This is a demo with sample trips. Nothing you change here is saved.'}
         </ThemedText>
         {store.cloud ? (
-          <Button variant="secondary" label="Sign out" onPress={() => auth.signOut()} />
+          <>
+            <ThemedText type="small" themeColor="textSecondary">
+              Other travelers see only your name and username. Your email and preferences stay private.
+            </ThemedText>
+            <Button variant="secondary" label="Sign out" onPress={() => auth.signOut()} />
+            <Pressable
+              accessibilityRole="button"
+              onPress={async () => {
+                if (!confirmDelete) return setConfirmDelete(true);
+                const msg = await auth.deleteAccount();
+                if (msg) setDeleteError(msg);
+              }}>
+              <ThemedText type="small" style={{ color: theme.warning }}>
+                {confirmDelete
+                  ? 'Tap again to permanently delete your account and the trips you created'
+                  : 'Delete my account'}
+              </ThemedText>
+            </Pressable>
+            {deleteError ? <ThemedText type="small">{deleteError}</ThemedText> : null}
+          </>
         ) : auth.cloudAvailable ? (
           <Button label="Sign in or create an account" onPress={() => auth.setDemo(false)} />
         ) : null}

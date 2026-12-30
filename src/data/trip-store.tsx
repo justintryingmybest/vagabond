@@ -56,6 +56,8 @@ type TripStore = {
   swapDays: (tripId: string, dayA: string, dayB: string) => void;
   /** Link that lets friends join a trip. Null in demo mode. */
   inviteLink: (tripId: string) => Promise<string | null>;
+  /** Make earlier invite links stop working and return a new one (trip author only). */
+  resetInvite: (tripId: string) => Promise<string | null>;
   /** Join a trip from an invite code. Returns the trip id. */
   joinTrip: (code: string) => Promise<string>;
 };
@@ -137,6 +139,7 @@ function DemoStore({ children }: { children: ReactNode }) {
       },
       swapDays: (tripId, dayA, dayB) => editTrip(tripId, (t) => ops.swapDays(t, dayA, dayB)),
       inviteLink: async () => null,
+      resetInvite: async () => null,
       joinTrip: async () => {
         throw new Error('Sign in to join a friend’s trip.');
       },
@@ -152,7 +155,8 @@ function DemoStore({ children }: { children: ReactNode }) {
 /** The app's built-in example trips, shown in Discover alongside real ones. */
 const featured = seedTrips.filter((t) => t.visibility === 'public' && t.publishedAt);
 
-type ProfileRow = { id: string; handle: string; name: string; prefs: Partial<Pick<User, 'interests' | 'lodging' | 'loyalty'>> };
+type Prefs = Partial<Pick<User, 'interests' | 'lodging' | 'loyalty'>>;
+type ProfileRow = { id: string; handle: string; name: string; prefs?: Prefs | null };
 
 const toUser = (p: ProfileRow): User => ({
   id: p.id,
@@ -201,8 +205,17 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       ids.add(t.authorId);
       t.members.forEach((m) => ids.add(m.userId));
     }
-    const profRes = await db.from('profiles').select('id, handle, name, prefs').in('id', [...ids]);
-    if (!profRes.error) setProfiles((profRes.data as ProfileRow[]).map(toUser));
+    // Other people's preferences aren't readable; only your own, via my_prefs().
+    const [profRes, prefsRes] = await Promise.all([
+      db.from('profiles').select('id, handle, name').in('id', [...ids]),
+      db.rpc('my_prefs'),
+    ]);
+    if (!profRes.error) {
+      const myPrefs = (prefsRes.data ?? {}) as Prefs;
+      setProfiles(
+        (profRes.data as ProfileRow[]).map((p) => toUser(p.id === userId ? { ...p, prefs: myPrefs } : p)),
+      );
+    }
 
     if (!statsRes.error) {
       const total: Record<string, number> = {};
@@ -368,9 +381,14 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       swapDays: (tripId, dayA, dayB) => editTrip(tripId, (t) => ops.swapDays(t, dayA, dayB)),
       inviteLink: async (tripId) => {
         await queue.current.get(tripId); // a brand-new trip may still be saving
-        const { data, error } = await db.from('trip_invites').select('code').eq('trip_id', tripId).single();
-        if (error) throw error;
-        return `${siteUrl}/join/${data.code}`;
+        const { data, error } = await db.rpc('trip_invite_code', { t: tripId });
+        if (error) throw new Error(error.message);
+        return `${siteUrl}/join/${data as string}`;
+      },
+      resetInvite: async (tripId) => {
+        const { data, error } = await db.rpc('reset_trip_invite', { t: tripId });
+        if (error) throw new Error(error.message);
+        return `${siteUrl}/join/${data as string}`;
       },
       joinTrip: async (code) => {
         const { data, error } = await db.rpc('join_trip', { invite: code });
