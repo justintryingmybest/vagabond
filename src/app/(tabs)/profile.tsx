@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -194,7 +195,7 @@ export default function ProfileScreen() {
           {store.cloud
             ? `Signed in as ${auth.session?.user.email ?? me.name}. Your trips are saved to your account.`
             : auth.cloudAvailable
-              ? 'You’re looking around with sample trips. Nothing you change here is saved.'
+              ? 'You’re trying TripFork. Trips you make are kept on this device until you sign up, then they move into your account.'
               : 'This is a demo with sample trips. Nothing you change here is saved.'}
         </ThemedText>
         {store.cloud ? (
@@ -219,7 +220,7 @@ export default function ProfileScreen() {
             {deleteError ? <ThemedText type="small">{deleteError}</ThemedText> : null}
           </>
         ) : auth.cloudAvailable ? (
-          <Button label="Sign in or create an account" onPress={() => auth.setDemo(false)} />
+          <Button label="Sign in or create an account" onPress={() => router.push({ pathname: '/sign-in', params: { mode: 'signUp' } })} />
         ) : null}
       </Card>
     </Screen>

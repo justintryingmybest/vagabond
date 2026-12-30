@@ -11,6 +11,8 @@ import { ReportTrip } from '@/components/report-trip';
 import { TripCover } from '@/components/trip-card';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
+import { useAccountGate } from '@/data/account-gate';
+import { useAuth } from '@/data/auth';
 import { tripLink, useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { useDailyWeather } from '@/hooks/use-weather';
@@ -25,6 +27,8 @@ import { weatherTips } from '@/lib/weather-advice';
 export default function TripScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const store = useTrips();
+  const auth = useAuth();
+  const needAccount = useAccountGate();
   const trip = store.getTrip(id);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
   const [inviteShown, setInviteShown] = useState(false);
@@ -53,7 +57,7 @@ export default function TripScreen() {
   const source = trip.forkedFromId ? store.getTrip(trip.forkedFromId) : undefined;
 
   return (
-    <Screen inTabs={false} hero={<TripCover trip={trip} />}>
+    <Screen inTabs={false} visitorBanner hero={<TripCover trip={trip} />}>
       <Stack.Screen options={{ title: trip.destination }} />
 
       {source ? (
@@ -72,13 +76,20 @@ export default function TripScreen() {
           />
         ) : null}
         {isOwner && !trip.publishedAt ? (
-          <Button variant="secondary" label="Publish trip" onPress={() => store.publish(trip.id)} />
+          <Button
+            variant="secondary"
+            label="Publish trip"
+            onPress={() => {
+              if (!needAccount('publish')) store.publish(trip.id);
+            }}
+          />
         ) : null}
-        {store.cloud && canEdit ? (
+        {(store.cloud || auth.cloudAvailable) && canEdit ? (
           <Button
             variant="secondary"
             label="Invite friends"
             onPress={async () => {
+              if (needAccount('invite')) return;
               try {
                 const link = await store.inviteLink(trip.id);
                 if (link) {

@@ -1,7 +1,9 @@
 /**
  * Who is signed in. With Supabase configured, people sign in with email and
- * password; anyone can also look around in demo mode with sample trips.
- * Without Supabase settings the app is always in demo mode.
+ * password. Anyone who isn't signed in is a visitor trying the app with
+ * sample trips (demo mode); what they make is kept on their device and moves
+ * into their account when they sign in. Without Supabase settings the app is
+ * always in demo mode.
  */
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -18,9 +20,8 @@ type Auth = {
   session: Session | null;
   /** Still restoring a saved session. */
   loading: boolean;
-  /** Browsing sample trips without an account. */
+  /** Not signed in: trying the app with sample trips. */
   demo: boolean;
-  setDemo: (on: boolean) => void;
   /** `captchaToken` comes from the Turnstile bot check when it's turned on. */
   signIn: (email: string, password: string, captchaToken?: string | null) => Promise<string | null>;
   /** Returns an error message, or null. `needsConfirmation` when an email must be clicked first. */
@@ -47,7 +48,6 @@ const Ctx = createContext<Auth | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(!!supabase);
-  const [demo, setDemo] = useState(!supabase);
   const [recovering, setRecovering] = useState(false);
 
   useEffect(() => {
@@ -69,8 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       loading,
       recovering,
-      demo: demo || !supabase,
-      setDemo: (on) => setDemo(on || !supabase),
+      demo: !supabase || !session,
       signIn: async (email, password, captchaToken) => {
         if (!supabase) return 'Sign-in is not set up yet.';
         const { error } = await supabase.auth.signInWithPassword({
@@ -78,7 +77,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           password,
           options: { captchaToken: captchaToken ?? undefined },
         });
-        if (!error) setDemo(false);
         return error ? friendly(error.message) : null;
       },
       signUp: async (email, password, name, handle, captchaToken) => {
@@ -93,12 +91,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           },
         });
         if (error) return { error: friendly(error.message), needsConfirmation: false };
-        setDemo(false);
         return { error: null, needsConfirmation: !data.session };
       },
       signOut: async () => {
         await supabase?.auth.signOut();
-        setDemo(!supabase);
       },
       sendPasswordReset: async (email, captchaToken) => {
         if (!supabase) return 'Sign-in is not set up yet.';
@@ -121,11 +117,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (error) return error.message;
         // The account is gone; clear the saved session on this device too.
         await supabase.auth.signOut({ scope: 'local' });
-        setDemo(false);
         return null;
       },
     }),
-    [session, loading, demo, recovering],
+    [session, loading, recovering],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

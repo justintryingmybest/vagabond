@@ -8,6 +8,7 @@ import { VideoPreview } from '@/components/video-preview';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card, SectionTitle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
+import { useAccountGate } from '@/data/account-gate';
 import { tripLink, useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { MAX_STORY_PHOTOS, recapSupported, renderRecap, saveImage, shareImage } from '@/lib/recap-image';
@@ -30,6 +31,7 @@ const KINDS: { id: Kind; label: string; hint: string }[] = [
 export default function RecapScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const store = useTrips();
+  const needAccount = useAccountGate();
   const theme = useTheme();
   const trip = store.getTrip(id);
   const [kind, setKind] = useState<Kind>('story');
@@ -107,7 +109,7 @@ export default function RecapScreen() {
       <Screen inTabs={false} title="Publish first">
         <ThemedText themeColor="textSecondary">Publish the trip so the link in your recap opens for everyone.</ThemedText>
         <View style={styles.actions}>
-          <Button label="Publish trip" onPress={() => store.publish(trip.id)} />
+          <Button label="Publish trip" onPress={() => !needAccount('publish') && store.publish(trip.id)} />
         </View>
       </Screen>
     );
