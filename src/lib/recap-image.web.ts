@@ -4,6 +4,8 @@
  * - story: a full card with route map, stats, photos and the trip link.
  * - sticker: see-through route, title and stats to lay over your own photo.
  */
+import { fontFor } from '@/constants/theme';
+
 import { formatMoney } from './costs';
 import { dateRange, projectRoute, recapStats, routeStops, type Point } from './recap';
 import type { Trip } from './types';
@@ -22,15 +24,19 @@ export type RecapInput = {
 
 export const recapSupported = typeof document !== 'undefined';
 
+/** The story card fits one row of up to 3 photos, or two rows of up to 6. */
+export const MAX_STORY_PHOTOS = 6;
+
 export const W = 1080;
 export const H = 1920;
-export const INK = '#0B1220';
-export const PANEL = '#141D31';
-export const LINE = '#2A3550';
-export const MUTED = '#A9B3C9';
-export const ACCENT = '#5B8CFF';
-export const WHITE = '#F4F6FB';
-const FONT = 'Inter, "SF Pro Display", -apple-system, system-ui, "Segoe UI", Roboto, sans-serif';
+export const INK = '#14142B';
+export const PANEL = '#1F1F3D';
+export const LINE = '#34345C';
+export const MUTED = '#B4B4CF';
+export const ACCENT = '#FF6A3D';
+export const WHITE = '#F7F6FB';
+// Plus Jakarta Sans is registered by the root layout, one family per weight.
+const FALLBACK = '"SF Pro Display", -apple-system, system-ui, "Segoe UI", Roboto, sans-serif';
 
 export async function renderRecap(input: RecapInput): Promise<Blob | null> {
   const canvas = document.createElement('canvas');
@@ -38,7 +44,8 @@ export async function renderRecap(input: RecapInput): Promise<Blob | null> {
   canvas.height = H;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
-  const photos = await Promise.all(input.photos.slice(0, 3).map(loadImage));
+  await document.fonts?.ready;
+  const photos = await Promise.all(input.photos.slice(0, MAX_STORY_PHOTOS).map(loadImage));
   if (input.kind === 'story') drawStory(ctx, input, photos.filter(Boolean) as HTMLImageElement[]);
   else drawSticker(ctx, input);
   return new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'));
@@ -102,7 +109,8 @@ function drawStory(ctx: CanvasRenderingContext2D, input: RecapInput, photos: HTM
 
   // Map.
   const mapTop = titleBottom + 30;
-  const mapH = photos.length ? 1120 - mapTop : 1450 - mapTop;
+  const twoRows = photos.length > 3;
+  const mapH = (photos.length ? (twoRows ? 930 : 1120) : 1450) - mapTop;
   ctx.fillStyle = PANEL;
   roundRect(ctx, pad, mapTop, W - 2 * pad, mapH, 36);
   ctx.fill();
@@ -128,15 +136,22 @@ function drawStory(ctx: CanvasRenderingContext2D, input: RecapInput, photos: HTM
   if (photos.length) {
     const top = statsTop + 170;
     const gap = 18;
-    const pw2 = (W - 2 * pad - gap * (photos.length - 1)) / photos.length;
-    photos.forEach((img, i) => drawCover(ctx, img, pad + i * (pw2 + gap), top, pw2, 330, 28));
+    // 1–3 photos in one row; 4 as 2+2, 5 as 3+2, 6 as 3+3.
+    const firstRow = twoRows ? Math.ceil(photos.length / 2) : photos.length;
+    const rows = twoRows ? [photos.slice(0, firstRow), photos.slice(firstRow)] : [photos];
+    const rowH = twoRows ? (330 + 190 - gap) / 2 : 330;
+    rows.forEach((row, r) => {
+      const pw2 = (W - 2 * pad - gap * (row.length - 1)) / row.length;
+      row.forEach((img, i) => drawCover(ctx, img, pad + i * (pw2 + gap), top + r * (rowH + gap), pw2, rowH, 28));
+    });
   }
 
   // Footer: brand, link, fork button.
   const fy = H - 150;
-  ctx.fillStyle = '#1C2640';
+  ctx.fillStyle = '#26264C';
   ctx.fillRect(pad, fy - 40, W - 2 * pad, 2);
-  text(ctx, 'TripFork', pad, fy + 30, { size: 44, weight: 800, color: WHITE });
+  drawLogo(ctx, pad, fy - 10, 52);
+  text(ctx, 'TripFork', pad + 66, fy + 30, { size: 44, weight: 800, color: WHITE });
   fitText(ctx, input.link, pad, fy + 80, 560, 28, 500, MUTED);
   const btn = 'Fork this trip';
   ctx.font = font(34, 700);
@@ -179,8 +194,9 @@ function drawSticker(ctx: CanvasRenderingContext2D, input: RecapInput) {
   }
 
   const fy = sy + 200;
-  text(ctx, 'TripFork', pad, fy, { size: 44, weight: 800, color: '#FFFFFF' });
-  fitText(ctx, input.link, pad + 230, fy - 2, W - 2 * pad - 230, 30, 600, '#FFFFFF');
+  drawLogo(ctx, pad, fy - 40, 52);
+  text(ctx, 'TripFork', pad + 66, fy, { size: 44, weight: 800, color: '#FFFFFF' });
+  fitText(ctx, input.link, pad + 296, fy - 2, W - 2 * pad - 296, 30, 600, '#FFFFFF');
   ctx.shadowBlur = 0;
 }
 
@@ -342,7 +358,39 @@ export function wrap(ctx: CanvasRenderingContext2D, s: string, maxW: number, f: 
   return lines;
 }
 
-export const font = (size: number, weight: number) => `${weight} ${size}px ${FONT}`;
+/** The TripFork app icon (sunset square with the forked route), drawn at x, y. */
+export function drawLogo(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  const k = size / 1024;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(k, k);
+  const g = ctx.createLinearGradient(0, 0, 1024, 1024);
+  g.addColorStop(0, '#FF7A45');
+  g.addColorStop(1, '#F0386B');
+  ctx.fillStyle = g;
+  roundRect(ctx, 0, 0, 1024, 1024, 230);
+  ctx.fill();
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 88;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(512, 812);
+  ctx.lineTo(512, 600);
+  ctx.bezierCurveTo(512, 470, 336, 460, 336, 318);
+  ctx.moveTo(512, 600);
+  ctx.bezierCurveTo(512, 470, 688, 460, 688, 318);
+  ctx.stroke();
+  ctx.fillStyle = '#FFFFFF';
+  for (const cx of [336, 688]) {
+    ctx.beginPath();
+    ctx.arc(cx, 262, 92, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+export const font = (size: number, weight: number) => `${size}px ${fontFor(weight)}, ${FALLBACK}`;
 
 export function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
   ctx.beginPath();

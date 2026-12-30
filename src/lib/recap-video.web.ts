@@ -16,6 +16,7 @@ import {
   circle,
   drawCover,
   drawForkIcon,
+  drawLogo,
   fitText,
   font,
   loadImage,
@@ -117,7 +118,7 @@ export async function prepareVideo(input: Omit<VideoInput, 'onProgress'>) {
     });
     const dot = pointAt(dense, len) ?? pts[0];
     if (dot) {
-      ctx.fillStyle = 'rgba(91,140,255,0.28)';
+      ctx.fillStyle = 'rgba(255,106,61,0.3)';
       circle(ctx, dot.x, dot.y, 44);
       ctx.fill();
       ctx.fillStyle = WHITE;
@@ -175,7 +176,7 @@ export async function prepareVideo(input: Omit<VideoInput, 'onProgress'>) {
       roundRect(ctx, 40, top, W - 80, boxH, 36);
       ctx.fill();
       lines.forEach((l, i) => text(ctx, l, 80, top + 120 + i * 112, { size: 104, weight: 800, color: WHITE }));
-      text(ctx, `${stats.days} days · ${stats.stops} stops`, 80, top + boxH - 40, { size: 36, color: '#D5DBE8' });
+      text(ctx, `${stats.days} days · ${stats.stops} stops`, 80, top + boxH - 40, { size: 36, color: '#DCDCEB' });
       ctx.globalAlpha = 1;
     } else if (scene.kind === 'stop' && photo && stop) {
       const lines = wrap(ctx, stop.title, W - 140, font(76, 800), 2);
@@ -192,7 +193,7 @@ export async function prepareVideo(input: Omit<VideoInput, 'onProgress'>) {
         weight: 800,
         color: INK,
       });
-      fitText(ctx, trip.title, 96, top + 180, W - 192, 38, 600, '#4B5568');
+      fitText(ctx, trip.title, 96, top + 180, W - 192, 38, 600, '#5D5D78');
       ctx.fillStyle = INK;
       roundRect(ctx, 96, top + 240, W - 192, 120, 60);
       ctx.fill();
@@ -203,6 +204,8 @@ export async function prepareVideo(input: Omit<VideoInput, 'onProgress'>) {
     }
 
     text(ctx, 'TripFork', W - 56, H - 70, { size: 44, weight: 800, color: '#FFFFFF', align: 'right' });
+    ctx.font = font(44, 800);
+    drawLogo(ctx, W - 56 - ctx.measureText('TripFork').width - 66, H - 110, 52);
   };
 
   return { draw, total };

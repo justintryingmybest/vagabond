@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, TextInput, View, type TextInp
 
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { FontFamily, Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/data/auth';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -105,7 +105,7 @@ export function SignInForm({ allowDemo = true }: { allowDemo?: boolean }) {
 
 const styles = StyleSheet.create({
   wrap: { gap: Spacing.three, marginTop: Spacing.four },
-  input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: Spacing.three, paddingVertical: 12, fontSize: 16 },
+  input: { borderWidth: 1, borderRadius: Radius.md, fontFamily: FontFamily[500], paddingHorizontal: Spacing.three, paddingVertical: 12, fontSize: 16 },
   spinner: { paddingVertical: Spacing.two },
   center: { textAlign: 'center' },
 });

@@ -1,3 +1,6 @@
+import { router } from 'expo-router';
+
+import { Hero } from '@/components/hero';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { TripCard } from '@/components/trip-card';
@@ -11,7 +14,14 @@ export default function TripsScreen() {
   const past = mine.filter((t) => t.publishedAt);
 
   return (
-    <Screen title="Trips" subtitle="Plan with your group, then share the trip when you're back.">
+    <Screen title="Trips">
+      <Hero
+        eyebrow="Where to next?"
+        title="Plan it together. Share it after."
+        body="Build a trip with your group, book what you need, then post the recap for friends to fork."
+        action="Plan a trip"
+        onAction={() => router.push('/plan')}
+      />
       {syncError ? (
         <ThemedText type="small" themeColor="warning">
           {syncError}

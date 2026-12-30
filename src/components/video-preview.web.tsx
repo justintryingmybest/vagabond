@@ -9,7 +9,7 @@ export function VideoPreview({ uri, label }: { uri: string; label: string }) {
       loop
       muted
       playsInline
-      style={{ width: 270, height: 480, borderRadius: 12, backgroundColor: '#0B1220' }}
+      style={{ width: 270, height: 480, borderRadius: 20, backgroundColor: '#14142B' }}
     />
   );
 }

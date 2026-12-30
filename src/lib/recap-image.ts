@@ -15,6 +15,8 @@ export type RecapInput = {
   showCost: boolean;
 };
 
+export const MAX_STORY_PHOTOS = 6;
+
 export const recapSupported = false;
 
 export async function renderRecap(_input: RecapInput): Promise<Blob | null> {

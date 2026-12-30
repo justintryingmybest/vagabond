@@ -106,7 +106,7 @@ export function TripMap({
 }
 
 const styles = StyleSheet.create({
-  box: { borderRadius: 14, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
+  box: { borderRadius: 20, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
   pin: {
     minWidth: 24,
     height: 24,
