@@ -98,14 +98,47 @@ export function uuid(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** Fields stored as table columns rather than inside the trip document. */
+/** Fields stored as table columns rather than inside the trip documents. */
 export type TripColumns = Pick<Trip, 'id' | 'authorId' | 'visibility' | 'publishedAt' | 'forkedFromId' | 'members'>;
 export type TripDoc = Omit<Trip, keyof TripColumns>;
 
-export function toDoc(t: Trip): TripDoc {
+/** What only members of a trip can read (the `trip_private` table). */
+export type PrivateDoc = {
+  votes: Trip['votes'];
+  expenses: Trip['expenses'];
+  stops: Record<string, { skippedBy: string[]; booking: Booking }>;
+};
+
+/** The shareable plan: no votes, expenses, skips, or booking details beyond status and link. */
+export function publicDoc(t: Trip): TripDoc {
   const { id, authorId, visibility, publishedAt, forkedFromId, members, ...doc } = t;
   void [id, authorId, visibility, publishedAt, forkedFromId, members];
-  return doc;
+  return {
+    ...doc,
+    votes: [],
+    expenses: [],
+    days: doc.days.map((d) => ({
+      ...d,
+      stops: d.stops.map((s) => ({
+        ...s,
+        skippedBy: [],
+        booking: publicBooking(s.booking),
+      })),
+    })),
+  };
+}
+
+function publicBooking(b: Booking): Booking {
+  const out: Booking = { status: b.status };
+  if (b.provider !== undefined) out.provider = b.provider;
+  if (b.url !== undefined) out.url = b.url;
+  return out;
+}
+
+export function privateDoc(t: Trip): PrivateDoc {
+  const stops: PrivateDoc['stops'] = {};
+  for (const d of t.days) for (const s of d.stops) stops[s.id] = { skippedBy: s.skippedBy, booking: s.booking };
+  return { votes: t.votes, expenses: t.expenses, stops };
 }
 
 export type TripRow = {
@@ -117,16 +150,31 @@ export type TripRow = {
   doc: TripDoc;
   version: number;
   trip_members?: { user_id: string; role: Trip['members'][number]['role'] }[];
+  /** Present only for members (row-level security hides it from everyone else). */
+  trip_private?: { doc: Partial<PrivateDoc> } | { doc: Partial<PrivateDoc> }[] | null;
 };
 
 export function fromRow(r: TripRow): Trip {
   const members = (r.trip_members ?? []).map((m) => ({ userId: m.user_id, role: m.role }));
   // Public trips viewed by non-members don't expose the member list.
   if (!members.some((m) => m.userId === r.author_id)) members.unshift({ userId: r.author_id, role: 'owner' });
+  const privRow = Array.isArray(r.trip_private) ? r.trip_private[0] : r.trip_private;
+  const priv = privRow?.doc ?? {};
   return {
     ...r.doc,
-    votes: r.doc.votes ?? [],
-    expenses: r.doc.expenses ?? [],
+    days: r.doc.days.map((d) => ({
+      ...d,
+      stops: d.stops.map((s) => {
+        const p = priv.stops?.[s.id];
+        return {
+          ...s,
+          skippedBy: p?.skippedBy ?? [],
+          booking: p?.booking ?? publicBooking(s.booking ?? { status: 'not_needed' }),
+        };
+      }),
+    })),
+    votes: priv.votes ?? [],
+    expenses: priv.expenses ?? [],
     id: r.id,
     authorId: r.author_id,
     visibility: r.visibility,
