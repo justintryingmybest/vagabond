@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import { croatiaTrip } from '../data/examples/croatia.ts';
 import { anchorWarnings, datesAround, isLockedDay } from './anchor.ts';
+import { flightStop, tripCenter } from './flights.ts';
 import { proposeItineraries } from './propose.ts';
 import { forkTrip, fromRow, privateDoc, publicDoc, swapDays } from './trip-ops.ts';
 import type { Stop, Trip, TripAnchor } from './types.ts';
@@ -29,9 +30,11 @@ test('skipping the flight-out day keeps the wedding on your date', () => {
   assert.equal(f.days.find((d) => d.id === 'hr3')?.date, '2027-06-12');
 });
 
-test('the wedding day itself cannot be skipped while the wedding is kept', () => {
-  const f = forkTrip(croatiaTrip, 'f3', 'me', { anchorDate: '2027-06-12', dropDayIds: ['hr3'] });
-  assert.equal(f.days.find((d) => d.id === 'hr3')?.date, '2027-06-12');
+test('skipping the wedding day itself plans without the wedding', () => {
+  const f = forkTrip(croatiaTrip, 'f3', 'me', { startDate: '2027-06-01', dropDayIds: ['hr3'] });
+  assert.equal(f.anchor, undefined);
+  assert.equal(f.days.some(isLockedDay), false);
+  assert.equal(f.startDate, '2027-06-01');
 });
 
 test('forking Croatia without the wedding leaves no locked stops', () => {
@@ -164,12 +167,12 @@ test('a fork of a private event gets only what the public saw, and can rename it
 });
 
 test('warns when your flight lands too late, or close to the start', () => {
-  const withFlight = (arriveTime: string, extra = {}) =>
+  const withFlight = (arriveTime: string, extra: { arrivesNextDay?: boolean } = {}) =>
     ({
       ...base,
       days: base.days.map((d) =>
         d.id === 'd3'
-          ? { ...d, stops: [s('fl', { kind: 'flight', startTime: '08:00', location: { lat: 45.63, lng: 8.72 }, ...{ flight: { arriveTime, ...extra } } } as Partial<Stop>), ...d.stops] }
+          ? { ...d, stops: [s('fl', { kind: 'flight', startTime: '08:00', location: { lat: 45.63, lng: 8.72 }, flight: { from: 'JFK', to: 'MXP', arriveTime, ...extra } }), ...d.stops] }
           : d,
       ),
     }) as Trip;
@@ -228,4 +231,33 @@ test('a planned trip grows around the event and fills it from nearby first', () 
   // Rain on the wedding day doesn't move it.
   assert.equal(p.weatherAdjusted, false);
   assert.match(p.blurb, /Built around your wedding/);
+});
+
+test('Croatia onto your own wedding date, with your own flight that lands too late', () => {
+  const c = tripCenter(croatiaTrip);
+  const fork = (arriveTime: string) =>
+    forkTrip(croatiaTrip, 'f', 'me', {
+      anchorDate: '2027-06-12',
+      addStops: [
+        {
+          dayId: 'hr3',
+          stop: flightStop({ from: 'ORD', to: 'BEG', departTime: '07:00', arriveTime }, 'my-in', 'me', c, { lat: 0, lng: 0 }),
+          replaces: ['hr1a', 'hr2a'],
+        },
+      ],
+    });
+  const late = fork('12:00');
+  assert.equal(late.anchor?.date, '2027-06-12');
+  assert.equal(late.days.find((d) => d.stops.some((x) => x.id === 'my-in'))?.date, '2027-06-12');
+  const w = anchorWarnings(late);
+  assert.equal(w[0]?.kind, 'late');
+  assert.match(w[0].message, /12:00, after the wedding starts at 11:00/);
+  // Landing at 09:30 leaves about two hours' drive to Loznica plus the margin: tight.
+  assert.equal(anchorWarnings(fork('09:30'))[0]?.kind, 'tight');
+  // Landing the evening before is fine.
+  const early = forkTrip(croatiaTrip, 'f', 'me', {
+    anchorDate: '2027-06-12',
+    addStops: [{ dayId: 'hr2', stop: flightStop({ from: 'ORD', to: 'BEG', departTime: '07:00', arriveTime: '20:00' }, 'my-in', 'me', c, { lat: 0, lng: 0 }), replaces: ['hr1a', 'hr2a'] }],
+  });
+  assert.deepEqual(anchorWarnings(early), []);
 });

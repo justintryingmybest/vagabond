@@ -5,8 +5,9 @@
  * Pure functions, shared by the Plan, trip and fork screens.
  */
 import { addDays } from './dates.ts';
+import { findAirport } from './flights.ts';
 import { distanceKm } from './geo.ts';
-import type { AnchorKind, Day, Stop, Trip, TripAnchor } from './types.ts';
+import type { AnchorKind, Day, LatLng, Stop, Trip, TripAnchor } from './types.ts';
 
 export const ANCHOR_KINDS: { kind: AnchorKind; label: string; emoji: string }[] = [
   { kind: 'wedding', label: 'Wedding', emoji: '💍' },
@@ -123,7 +124,7 @@ export function anchorWarnings(t: Trip, me?: string): AnchorWarning[] {
   if (last && last.date === a.date && start !== undefined) {
     const lands = mins(last.time);
     if (lands !== undefined) {
-      const ground = Math.round((distanceKm(last.s.location, a.location) / GROUND_KMH) * 60);
+      const ground = Math.round((distanceKm(last.at, a.location) / GROUND_KMH) * 60);
       const ready = lands + ground + BUFFER_MIN;
       if (lands >= start) {
         out.push({ kind: 'late', stopId: last.s.id, message: `Your flight gets in at ${fmt(lands)}, after the ${label} starts at ${a.startTime}.` });
@@ -142,13 +143,14 @@ export function anchorWarnings(t: Trip, me?: string): AnchorWarning[] {
 /**
  * When and where a flight lands. A flight stop's startTime is its departure;
  * flights the traveler types in also carry `flight.arriveTime` (and
- * `arrivesNextDay`), which win. Without them, startTime stands in.
+ * `arrivesNextDay`), which win. Without them, startTime stands in. The
+ * arrival airport is used for the drive to the event when we know it.
  */
-type FlightLike = { flight?: { arriveTime?: string; arrivesNextDay?: boolean } };
-function landing(s: Stop, dayDate: string): { date: string; time?: string } {
-  const f = (s as Stop & FlightLike).flight;
-  if (f?.arriveTime) return { date: f.arrivesNextDay ? addDays(dayDate, 1) : dayDate, time: f.arriveTime };
-  return { date: dayDate, time: s.startTime };
+function landing(s: Stop, dayDate: string): { date: string; time?: string; at: LatLng } {
+  const f = s.flight;
+  const at = (f?.to && findAirport(f.to)?.location) || s.location;
+  if (f?.arriveTime) return { date: f.arrivesNextDay ? addDays(dayDate, 1) : dayDate, time: f.arriveTime, at };
+  return { date: dayDate, time: s.startTime, at };
 }
 
 const fmt = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;

@@ -82,17 +82,29 @@ export type ForkOptions = {
   anchorDate?: string;
   /** The forker's own name for the event, e.g. "Sam and Alex's wedding". */
   anchorTitle?: string;
-  /** Plan without the fixed event: its stops are left out and nothing is locked. */
+  /** Plan without the fixed event: its stops are left out and nothing is locked. Leaving out the event's day does the same. */
   dropAnchor?: boolean;
+  /**
+   * Stops to add to the copy, such as the traveler's own flights. A stop that
+   * `replaces` others takes the place of the first one; otherwise it goes in
+   * by start time. If its day was left out, it moves to the next kept day.
+   */
+  addStops?: AddedStop[];
 };
+
+export type AddedStop = { dayId: string; stop: StopT; replaces?: string[] };
 
 /** A private copy of a trip for `me`. Keeps the plan, not the group's personal state. */
 export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = {}): Trip {
-  const anchor = opts.dropAnchor ? undefined : src.anchor;
+  // Leaving out the event's own day means planning without the event.
+  const eventDayDropped = !!src.anchor && src.days.some((d) => d.date === src.anchor!.date && opts.dropDayIds?.includes(d.id));
+  const dropAnchor = opts.dropAnchor || eventDayDropped;
+  const anchor = dropAnchor ? undefined : src.anchor;
   let shift = opts.startDate ? daysBetween(src.startDate, opts.startDate) : 0;
   if (anchor && opts.anchorDate) shift = daysBetween(anchor.date, opts.anchorDate);
-  const drop = new Set(opts.dropStopIds ?? []);
-  if (src.anchor && opts.dropAnchor) {
+  const added = opts.addStops ?? [];
+  const drop = new Set([...(opts.dropStopIds ?? []), ...added.flatMap((a) => a.replaces ?? [])]);
+  if (src.anchor && dropAnchor) {
     for (const d of src.days) for (const s of d.stops) if (s.anchorId === src.anchor.id) drop.add(s.id);
   }
   const copy: Trip = {
@@ -111,8 +123,6 @@ export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = 
     expenses: [],
   };
   const dropDays = new Set(opts.dropDayIds ?? []);
-  // The event's own day can't be skipped while the event is kept.
-  if (anchor) for (const d of src.days) if (d.date === anchor.date) dropDays.delete(d.id);
   const kept = copy.days.filter((d) => !dropDays.has(d.id));
   const days = kept.length ? kept : copy.days;
   // With days left out, the rest run on from the start date so the trip gets shorter.
@@ -154,7 +164,32 @@ export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = 
       };
     }),
   }));
+  for (const a of added) placeStop(copy, src, a, drop);
   return copy;
+}
+
+/** Put an added stop on its day (or the next kept one) in a sensible spot. */
+function placeStop(copy: Trip, src: Trip, a: AddedStop, drop: Set<string>) {
+  if (!copy.days.length) return;
+  const srcIndex = src.days.findIndex((d) => d.id === a.dayId);
+  const day =
+    copy.days.find((d) => d.id === a.dayId) ??
+    copy.days.find((d) => src.days.findIndex((s) => s.id === d.id) > srcIndex) ??
+    copy.days[copy.days.length - 1];
+  const stops = day.stops;
+  let at = -1;
+  const original = src.days.find((d) => d.id === day.id)?.stops ?? [];
+  const firstReplaced = day.id === a.dayId ? original.findIndex((s) => a.replaces?.includes(s.id)) : -1;
+  if (firstReplaced >= 0) {
+    // Count the kept stops that came before the replaced one.
+    at = original.slice(0, firstReplaced).filter((s) => !drop.has(s.id)).length;
+  } else if (a.stop.startTime) {
+    at = stops.findIndex((s) => !!s.startTime && s.startTime > a.stop.startTime!);
+  } else if (day === copy.days[0]) {
+    at = 0;
+  }
+  if (at < 0 || at > stops.length) at = stops.length;
+  day.stops = [...stops.slice(0, at), { ...a.stop }, ...stops.slice(at)];
 }
 
 function daysBetween(a: string, b: string): number {
