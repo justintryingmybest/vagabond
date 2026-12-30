@@ -22,7 +22,7 @@ const KINDS: { id: Kind; label: string; hint: string }[] = [
   {
     id: 'video',
     label: 'Route video',
-    hint: `The dot travels your route and cuts to a photo at each highlight. Add up to ${MAX_VIDEO_PHOTOS} photos in trip order.`,
+    hint: `The dot travels your route and cuts to your photos and clips along the way. Add up to ${MAX_VIDEO_PHOTOS} in trip order.`,
   },
 ];
 
@@ -88,7 +88,7 @@ export default function RecapScreen() {
   const pickPhotos = () => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/*';
+    input.accept = kind === 'video' ? 'image/*,video/*' : 'image/*';
     input.multiple = true;
     const max = kind === 'video' ? MAX_VIDEO_PHOTOS : MAX_STORY_PHOTOS;
     input.onchange = () => setPhotos(Array.from(input.files ?? []).slice(0, max));
@@ -182,9 +182,7 @@ export default function RecapScreen() {
             {kind !== 'sticker' ? (
               <View style={styles.row}>
                 <ThemedText type="small" style={styles.flex}>
-                  {photos.length
-                    ? `${Math.min(photos.length, maxPhotos)} photo${photos.length > 1 ? 's' : ''} from your trip`
-                    : `Add up to ${maxPhotos} photos from your trip`}
+                  {mediaLabel(photos, maxPhotos, isVideo)}
                 </ThemedText>
                 <Button variant="secondary" label={photos.length ? 'Change' : 'Add photos'} onPress={pickPhotos} />
               </View>
@@ -267,6 +265,17 @@ export default function RecapScreen() {
       ) : null}
     </Screen>
   );
+}
+
+function mediaLabel(files: File[], max: number, withClips: boolean): string {
+  const picked = files.slice(0, max);
+  const clips = withClips ? picked.filter((f) => f.type.startsWith('video/')).length : 0;
+  const photos = picked.filter((f) => !f.type.startsWith('video/')).length;
+  if (!photos && !clips) return withClips ? `Add up to ${max} photos and video clips from your trip` : `Add up to ${max} photos from your trip`;
+  const parts = [];
+  if (photos) parts.push(`${photos} photo${photos > 1 ? 's' : ''}`);
+  if (clips) parts.push(`${clips} clip${clips > 1 ? 's' : ''}`);
+  return `${parts.join(' and ')} from your trip`;
 }
 
 const styles = StyleSheet.create({
