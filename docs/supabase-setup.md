@@ -11,8 +11,7 @@ Takes about 30 minutes, most of it the email setup in step 3.
 
 ## 2. Create the tables
 
-1. Open **SQL Editor**, start a new query, paste the whole of [`supabase/migrations/0001_init.sql`](../supabase/migrations/0001_init.sql), and click **Run**. It should say "Success. No rows returned".
-2. Run it only once. To start over, use a fresh project.
+Already done for the `tripfork` project (wuyowrwdewkrlrlgqneh) on December 30, 2026. For a new project: open **SQL Editor** and run each file in [`supabase/migrations/`](../supabase/migrations/) once, in order (`0001`, `0002`, `0003`, `0004`), or use `supabase db push`. Then check **Advisors > Security Advisor**: the only warnings left should be the app's own functions (`join_trip`, `trip_invite_code`, `reset_trip_invite`, `my_prefs`, `delete_my_account`, `fork_stats`), which are meant to be called and check permissions themselves.
 
 ## 3. Sign-in and security settings
 
