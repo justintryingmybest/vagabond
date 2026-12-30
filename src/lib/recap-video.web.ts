@@ -6,6 +6,7 @@
  */
 import {
   assignMedia,
+  assignMediaToStops,
   clipHold,
   dateRange,
   photoHold,
@@ -47,6 +48,10 @@ export type VideoInput = {
   /** Slower, with longer holds, for talking over it in TikTok or Reels. */
   voiceOver: boolean;
   onProgress?: (fraction: number) => void;
+  /** The stop id each photo was taken at, when known, so it shows at its own stop. */
+  photoStops?: string[];
+  /** Longest side to scale photos to. Smaller is quicker to start, for the in-page player. */
+  photoMax?: number;
 };
 
 export type VideoResult = { blob: Blob; ext: 'mp4' | 'webm'; seconds: number };
@@ -79,8 +84,11 @@ function pickMime(): { mime: string; ext: 'mp4' | 'webm' } | null {
 export async function prepareVideo(input: Omit<VideoInput, 'onProgress'>) {
   const { trip } = input;
   const stops = routeStops(trip);
-  const media = (await Promise.all(input.photos.slice(0, MAX_VIDEO_PHOTOS).map(loadMedia))).filter(Boolean) as Media[];
-  const { highlights: hi, groups } = assignMedia(stops.length, media.length);
+  const loaded = await Promise.all(input.photos.slice(0, MAX_VIDEO_PHOTOS).map((b) => loadMedia(b, input.photoMax)));
+  const media = loaded.filter(Boolean) as Media[];
+  const mediaStops = input.photoStops?.filter((_, i) => loaded[i]);
+  const { highlights: hi, groups } =
+    (mediaStops && assignMediaToStops(stops.map((s) => s.id), mediaStops)) ?? assignMedia(stops.length, media.length);
   // Each highlight stays up for the sum of its media: photos hold, clips play.
   const slots = groups.map((g) => {
     let t = 0;
@@ -240,6 +248,62 @@ export async function prepareVideo(input: Omit<VideoInput, 'onProgress'>) {
   return { draw, total, release };
 }
 
+/**
+ * Plays the route video live on a canvas on the page, looping, with no
+ * recording step, so it starts as soon as the photos load. Returns controls.
+ */
+export async function playRouteVideo(canvas: HTMLCanvasElement, input: Omit<VideoInput, 'onProgress'>) {
+  await document.fonts?.ready;
+  const { draw, total, release } = await prepareVideo(input);
+  const ctx = canvas.getContext('2d');
+  let raf = 0;
+  let offset = 0; // seconds already played when last paused
+  let startedAt = 0;
+  let playing = false;
+  const paint = (t: number) => {
+    if (!ctx) return;
+    ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+    draw(ctx, t);
+  };
+  const now = () => (playing ? offset + (performance.now() - startedAt) / 1000 : offset);
+  const tick = () => {
+    // Hold the end card a moment before looping back to the start.
+    const t = now() % (total + 1.2);
+    paint(Math.min(t, total));
+    raf = requestAnimationFrame(tick);
+  };
+  paint(0);
+  return {
+    total,
+    play() {
+      if (playing) return;
+      playing = true;
+      startedAt = performance.now();
+      raf = requestAnimationFrame(tick);
+    },
+    pause() {
+      if (!playing) return;
+      offset = now();
+      playing = false;
+      cancelAnimationFrame(raf);
+    },
+    get playing() {
+      return playing;
+    },
+    /** Shows one still frame, e.g. the end card for people who prefer less motion. */
+    still(t: number) {
+      paint(Math.min(t, total));
+    },
+    stop() {
+      playing = false;
+      cancelAnimationFrame(raf);
+      release();
+    },
+  };
+}
+
+export type RoutePlayer = Awaited<ReturnType<typeof playRouteVideo>>;
+
 /** Records the video in real time (about as long as the video itself). */
 export async function renderRouteVideo(input: VideoInput): Promise<VideoResult | null> {
   if (!videoSupported) return null;
@@ -306,12 +370,12 @@ export async function shareVideo(result: VideoResult, filename: string): Promise
 
 type Media = { kind: 'photo'; el: HTMLCanvasElement } | { kind: 'clip'; el: HTMLVideoElement };
 
-async function loadMedia(blob: Blob): Promise<Media | null> {
+async function loadMedia(blob: Blob, photoMax?: number): Promise<Media | null> {
   if (blob.type.startsWith('video/')) {
     const el = await loadClip(blob);
     return el ? { kind: 'clip', el } : null;
   }
-  const el = await loadPhotoScaled(blob);
+  const el = await loadPhotoScaled(blob, photoMax);
   return el ? { kind: 'photo', el } : null;
 }
 

@@ -1,7 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { assignMedia, clipHold, dateRange, photoHold, pickHighlights, projectRoute, recapStats, routeStops, sceneAt, videoTimeline } from './recap.ts';
+import {
+  assignMedia,
+  assignMediaToStops,
+  clipHold,
+  dateRange,
+  photoHold,
+  pickHighlights,
+  projectRoute,
+  recapPhotoPaths,
+  recapStats,
+  recapView,
+  routeStops,
+  sceneAt,
+  showsPageRecap,
+  videoTimeline,
+} from './recap.ts';
 import type { Stop, Trip } from './types.ts';
 
 const stop = (id: string, kind: Stop['kind'], lat: number, lng: number, priceCents?: number): Stop => ({
@@ -100,4 +115,62 @@ test('media spread over the route, several per stop when there are more media th
   assert.deepEqual(many.highlights, [0, 1, 2, 3]);
   assert.deepEqual(many.groups.flat(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   assert.ok(many.groups.every((g) => g.length >= 2));
+});
+
+test('the page recap sees only the public trip: no prices, codes, expenses or travelers', () => {
+  const secret: Trip = {
+    ...trip,
+    publishedAt: '2026-10-06',
+    expenses: [{ id: 'e', description: 'Hotel', amountCents: 50000, currency: 'EUR', paidById: 'b', sharedByIds: ['a', 'b'] }],
+    days: trip.days.map((d) => ({
+      ...d,
+      stops: d.stops.map((s) => ({ ...s, booking: { ...s.booking, confirmation: 'ABC123', url: 'https://example.com' } })),
+    })),
+  };
+  const view = recapView(secret);
+  assert.equal(recapStats(view).costPerPersonCents, undefined);
+  assert.deepEqual(view.expenses, []);
+  assert.deepEqual(view.members, [{ userId: 'a', role: 'owner' }]);
+  const json = JSON.stringify(view);
+  assert.ok(!json.includes('ABC123') && !json.includes('priceCents') && !json.includes('Hotel'));
+});
+
+test('a private fixed event shows only its kind in the page recap', () => {
+  const t: Trip = {
+    ...trip,
+    anchor: { id: 'w', kind: 'wedding', title: 'Ana & Marko', date: '2026-10-05', location: { lat: 38.7212, lng: -9.1391 } },
+    days: [trip.days[0], { ...trip.days[1], stops: [{ ...stop('lisbon', 'place', 38.7212, -9.1391), title: 'Ana & Marko', notes: 'Quinta X', anchorId: 'w' }] }],
+  };
+  const json = JSON.stringify(recapView(t));
+  assert.ok(!json.includes('Ana') && !json.includes('Quinta'));
+});
+
+test('page recap photos: the author’s picks in trip order, else the first photos; only site photos', () => {
+  const t: Trip = {
+    ...trip,
+    days: [
+      { ...trip.days[0], stops: [{ ...stop('porto', 'place', 41, -8), photos: ['/trips/pt/a.jpg', 'https://evil.example/x.jpg', '/trips/pt/b.jpg'] }] },
+      { ...trip.days[1], stops: [{ ...stop('lisbon', 'place', 38, -9), photos: ['/trips/pt/c.jpg'] }] },
+    ],
+  };
+  assert.deepEqual(recapPhotoPaths(t), ['/trips/pt/a.jpg', '/trips/pt/b.jpg', '/trips/pt/c.jpg']);
+  assert.deepEqual(recapPhotoPaths(t, 2), ['/trips/pt/a.jpg', '/trips/pt/b.jpg']);
+  const picked = { ...t, recap: { photos: ['/trips/pt/c.jpg', '/trips/pt/a.jpg', '/trips/pt/gone.jpg'] } };
+  assert.deepEqual(recapPhotoPaths(picked), ['/trips/pt/a.jpg', '/trips/pt/c.jpg']);
+  assert.deepEqual(recapPhotoPaths({ ...t, recap: { photos: [] } }), []);
+});
+
+test('only published, public trips with a route show a page recap, unless the author hid it', () => {
+  const pub: Trip = { ...trip, publishedAt: '2026-10-06' };
+  assert.ok(showsPageRecap(pub));
+  assert.ok(!showsPageRecap(trip));
+  assert.ok(!showsPageRecap({ ...pub, visibility: 'members' }));
+  assert.ok(!showsPageRecap({ ...pub, recap: { hidden: true } }));
+});
+
+test('photos with known stops show at their own stops', () => {
+  const r = assignMediaToStops(['a', 'b', 'c', 'd'], ['c', 'a', 'c']);
+  assert.deepEqual(r, { highlights: [0, 2], groups: [[1], [0, 2]] });
+  assert.equal(assignMediaToStops(['a'], ['hotel']), null);
+  assert.equal(assignMediaToStops(['a'], []), null);
 });

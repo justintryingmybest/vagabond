@@ -9,12 +9,13 @@ import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { ReportTrip } from '@/components/report-trip';
 import { TripCover } from '@/components/trip-card';
+import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { usePublicTrip } from '@/data/public-trip';
 import { useTrips } from '@/data/trip-store';
 import { photoSrc } from '@/lib/photos';
-import { recapStats, routeStops } from '@/lib/recap';
+import { recapStats, routeStops, showsPageRecap } from '@/lib/recap';
 import { linkHost, safeUrl } from '@/lib/safe-url';
 import { siteUrl } from '@/lib/supabase-config';
 import type { Stop } from '@/lib/types';
@@ -49,6 +50,8 @@ export default function PublicTripScreen() {
   const stats = recapStats(trip);
   const isOwner = trip.authorId === store.currentUserId;
   const route = routeStops(trip);
+  const isMember = trip.members.some((m) => m.userId === store.currentUserId);
+  const recap = showsPageRecap(trip);
 
   return (
     <Screen inTabs={false} hero={<TripCover trip={trip} byline={`by @${author.handle}`} />}>
@@ -61,9 +64,14 @@ export default function PublicTripScreen() {
         {stats.km > 0 ? <Pill label={`${stats.km.toLocaleString('en-US')} km`} /> : null}
       </View>
 
+      {recap ? <TripRecap trip={trip} handle={author.handle} role={isOwner ? 'owner' : isMember ? 'member' : 'visitor'} /> : null}
+
       <View style={styles.actions}>
-        <Button label="Fork this trip" onPress={() => router.push({ pathname: '/fork/[id]', params: { id: slug } })} />
-        {isOwner ? (
+        {/* With a recap, its own prompt holds the fork button. */}
+        {!recap || isMember ? (
+          <Button label="Fork this trip" onPress={() => router.push({ pathname: '/fork/[id]', params: { id: slug } })} />
+        ) : null}
+        {isOwner && !recap ? (
           <Button
             variant="secondary"
             label="Share recap"
@@ -99,7 +107,7 @@ export default function PublicTripScreen() {
           </Card>
         </View>
       ))}
-      {!isOwner && !trip.members.some((m) => m.userId === store.currentUserId) ? <ReportTrip tripId={trip.id} /> : null}
+      {!isOwner && !isMember ? <ReportTrip tripId={trip.id} /> : null}
     </Screen>
   );
 }

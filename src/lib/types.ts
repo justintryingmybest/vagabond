@@ -160,6 +160,16 @@ export type Expense = {
 
 export type TripVisibility = 'private' | 'members' | 'public';
 
+/** The author's choices for the recap shown at the top of a published trip. */
+export type RecapSettings = {
+  /** Stop photos to use, in order (site paths, as in Stop.photos). Unset means the trip's first photos. */
+  photos?: string[];
+  /** Which recap visitors see first. */
+  style?: 'video' | 'story';
+  /** Turn the recap off on the trip page. */
+  hidden?: boolean;
+};
+
 export type Trip = {
   id: string;
   title: string;
@@ -179,6 +189,8 @@ export type Trip = {
   event?: TripEvent;
   /** What this trip is built around, if anything. */
   anchor?: TripAnchor;
+  /** How the recap looks on the trip's public page. Only the author changes it. */
+  recap?: RecapSettings;
   authorId: string;
   members: TripMember[];
   days: Day[];
