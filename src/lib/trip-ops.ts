@@ -65,6 +65,8 @@ export type ForkOptions = {
   startDate?: string;
   /** Stops to leave out of the copy. */
   dropStopIds?: string[];
+  /** Whole days to leave out. Later days move up, so the trip gets shorter. */
+  dropDayIds?: string[];
 };
 
 /** A private copy of a trip for `me`. Keeps the plan, not the group's personal state. */
@@ -86,18 +88,28 @@ export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = 
     votes: [],
     expenses: [],
   };
-  copy.days = copy.days.map((d) => ({
+  const dropDays = new Set(opts.dropDayIds ?? []);
+  const kept = copy.days.filter((d) => !dropDays.has(d.id));
+  const days = kept.length ? kept : copy.days;
+  // With days left out, the rest run on from the start date so the trip gets shorter.
+  const compact = days.length < copy.days.length;
+  if (compact) copy.endDate = addDays(copy.startDate, days.length - 1);
+  copy.days = days.map((d, i) => ({
     ...d,
-    date: addDays(d.date, shift),
-    stops: d.stops.filter((s) => !drop.has(s.id)).map((s) => ({
-      ...s,
-      skippedBy: [],
-      booking: {
-        status: s.booking.status === 'not_needed' ? 'not_needed' : 'to_book',
-        url: s.booking.url,
-        provider: s.booking.provider,
-      },
-    })),
+    date: compact ? addDays(copy.startDate, i) : addDays(d.date, shift),
+    // Photos are the author's memories, so they stay with the original.
+    stops: d.stops.filter((s) => !drop.has(s.id)).map(({ photos, ...s }) => {
+      void photos;
+      return {
+        ...s,
+        skippedBy: [],
+        booking: {
+          status: s.booking.status === 'not_needed' ? 'not_needed' : 'to_book',
+          url: s.booking.url,
+          provider: s.booking.provider,
+        },
+      };
+    }),
   }));
   return copy;
 }

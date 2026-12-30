@@ -12,7 +12,7 @@ import { useAuth } from '@/data/auth';
 import { usePublicTrip } from '@/data/public-trip';
 import { useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
-import { isIsoDate } from '@/lib/dates';
+import { addDays, isIsoDate } from '@/lib/dates';
 import type { Trip } from '@/lib/types';
 
 export default function ForkScreen() {
@@ -64,12 +64,28 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
       else next.add(stopId);
       return next;
     });
+  const [droppedDays, setDroppedDays] = useState<Set<string>>(new Set());
+  const toggleDay = (dayId: string) =>
+    setDroppedDays((d) => {
+      const next = new Set(d);
+      if (next.has(dayId)) next.delete(dayId);
+      else next.add(dayId);
+      return next;
+    });
+  // A day counts as skipped when it's switched off or none of its stops are kept.
+  const skippedDays = trip.days
+    .filter((d) => droppedDays.has(d.id) || (d.stops.length > 0 && d.stops.every((s) => dropped.has(s.id))))
+    .map((d) => d.id);
+  const dayCount = Math.max(1, trip.days.length - skippedDays.length);
+  const kept = trip.days
+    .filter((d) => !skippedDays.includes(d.id))
+    .reduce((n, d) => n + d.stops.filter((s) => !dropped.has(s.id)).length, 0);
   const total = trip.days.reduce((n, d) => n + d.stops.length, 0);
   const inputStyle = [styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.background }];
 
   const create = () => {
     if (!isIsoDate(startDate)) return setError('Enter the start date as YYYY-MM-DD, for example 2027-05-08.');
-    const newId = store.fork(trip, { title, startDate, dropStopIds: [...dropped] });
+    const newId = store.fork(trip, { title, startDate, dropStopIds: [...dropped], dropDayIds: skippedDays });
     if (newId) router.replace({ pathname: '/trip/[id]', params: { id: newId } });
   };
 
@@ -91,21 +107,32 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
           accessibilityLabel="Start date"
         />
         <ThemedText type="small" themeColor="textSecondary">
-          Every day moves with it, so the {trip.days.length}-day plan stays in order.
+          {isIsoDate(startDate)
+            ? `${dayCount} days, ${formatRange(startDate, addDays(startDate, dayCount - 1))}. Skipped days are taken out and the rest move up.`
+            : `Every day moves with it, so the plan stays in order.`}
         </ThemedText>
       </Card>
 
-      <SectionTitle>{`Stops · keeping ${total - dropped.size} of ${total}`}</SectionTitle>
+      <SectionTitle>{`Stops · keeping ${kept} of ${total}`}</SectionTitle>
       {trip.days.map((day, i) => (
         <Card key={day.id} style={styles.day}>
-          <ThemedText type="smallBold" themeColor="textSecondary">{`Day ${i + 1}${day.title ? ` · ${day.title}` : ''}`}</ThemedText>
+          <View style={styles.dayHead}>
+            <ThemedText type="smallBold" themeColor="textSecondary" style={styles.flex}>{`Day ${i + 1}${day.title ? ` · ${day.title}` : ''}`}</ThemedText>
+            <Pressable accessibilityRole="button" onPress={() => toggleDay(day.id)} hitSlop={8}>
+              <ThemedText type="small" themeColor="tint">
+                {skippedDays.includes(day.id) ? 'Keep day' : 'Skip day'}
+              </ThemedText>
+            </Pressable>
+          </View>
           {day.stops.map((s) => {
-            const keep = !dropped.has(s.id);
+            const dayOff = droppedDays.has(day.id);
+            const keep = !dayOff && !dropped.has(s.id);
             return (
               <Pressable
                 key={s.id}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: keep }}
+                disabled={dayOff}
                 onPress={() => toggle(s.id)}
                 style={styles.stop}>
                 <View
@@ -142,9 +169,15 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
   );
 }
 
+const formatRange = (a: string, b: string) => {
+  const f = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return `${f(a)} to ${f(b)}`;
+};
+
 const styles = StyleSheet.create({
   input: { borderWidth: 1, borderRadius: 14, fontFamily: 'PlusJakartaSans_500Medium', paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, fontSize: 16 },
   day: { marginBottom: Spacing.two },
+  dayHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   stop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44 },
   check: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   tick: { color: '#fff', fontSize: 13, lineHeight: 16, fontWeight: 700 },
