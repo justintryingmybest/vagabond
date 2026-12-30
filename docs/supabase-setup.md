@@ -11,7 +11,7 @@ Takes about 30 minutes, most of it the email setup in step 3.
 
 ## 2. Create the tables
 
-Already done for the `tripfork` project (wuyowrwdewkrlrlgqneh) on December 30, 2026. For a new project: open **SQL Editor** and run each file in [`supabase/migrations/`](../supabase/migrations/) once, in order (`0001`, `0002`, `0003`, `0004`), or use `supabase db push`. Then check **Advisors > Security Advisor**: the only warnings left should be the app's own functions (`join_trip`, `trip_invite_code`, `reset_trip_invite`, `my_prefs`, `delete_my_account`, `fork_stats`), which are meant to be called and check permissions themselves.
+Already done for the `tripfork` project (wuyowrwdewkrlrlgqneh) on December 30, 2026. For a new project: open **SQL Editor** and run each file in [`supabase/migrations/`](../supabase/migrations/) once, in order (`0001` to `0005`), or use `supabase db push`. Then check **Advisors > Security Advisor**: the only warnings left should be the app's own functions (`join_trip`, `trip_invite_code`, `reset_trip_invite`, `my_prefs`, `delete_my_account`, `fork_stats`, `public_trip`, `report_trip`), which are meant to be called and check permissions themselves.
 
 ## 3. Sign-in and security settings
 
@@ -36,10 +36,32 @@ What the database already enforces, whatever an app or attacker sends:
 - Other people only ever see your name and username: never your email or your preferences. Signed-in people can see profiles only of people they share a trip with, and of authors of published trips.
 - Invite links are 128-bit random codes. They stop working after 14 days, and the trip's author can reset them at once ("Reset invite link" after inviting). Only people who can edit a trip can invite.
 - Nobody can add themself to a trip, change someone's role, remove a trip's author, or edit or delete a trip they don't belong to. Only the author can publish.
-- Limits against abuse: 50 new trips a day per person, 200 KB per trip, and fork counts count each person once.
+- Limits against abuse: 50 new trips a day per person, 30 trips joined a day, 10 reports a day, 200 KB per trip, and fork counts count each person once.
+- Booking links on published trips must be plain `https://` links; `javascript:`, `data:`, `http:` and other schemes are dropped on save. The app also refuses to open anything else and shows the site's name on every Book button.
+- Signed-out visitors can't list trips or profiles. A public link (`/t/<slug>`) loads only that one trip, its author's name and username, and its fork count, through `public_trip()`.
+- Anyone signed in can report someone else's published trip. Three different people reporting it hides it from everyone but its members until you review it (below).
 - **Delete my account** (Profile) removes the account, its profile, its trips and its place on other people's trips.
 
-Can wait until after the friends beta: a CAPTCHA on sign-up (Cloudflare Turnstile, needs app work for iOS), optional two-step sign-in (TOTP), and leaked-password checks (a paid Supabase feature).
+**Limit how much one request can read.** **Project Settings > Data API > Max rows**: set it to `300` (the app never asks for more), so nobody can pull thousands of public trips in one request.
+
+**Bot check (Cloudflare Turnstile), before sharing beyond friends.** The app is built for it; only the keys are missing. Do the steps in this order, or sign-in breaks:
+
+1. In Cloudflare, **Turnstile > Add widget**: name `TripFork`, hostnames `tripfork.app` and `www.tripfork.app`, mode **Managed**. Copy the **site key** and the **secret key**.
+2. Add the build variable `EXPO_PUBLIC_TURNSTILE_SITE_KEY` = the site key (same place as the Supabase variables in step 4), then retry the latest build and wait for it to go live. The sign-in form now shows the check.
+3. In Supabase, **Authentication > Attack Protection** (called Bot and Abuse Protection in some versions): turn on **Enable CAPTCHA protection**, pick **Turnstile**, paste the **secret key**, save.
+
+From then on Supabase refuses sign-up, sign-in and password reset without a fresh check. iPhone builds need the same `EXPO_PUBLIC_TURNSTILE_SITE_KEY` in `.env.local` or the EAS build settings.
+
+**Reported trips.** Reports go in the `trip_reports` table (**Table Editor**). A trip with 3 reports gets a `hidden_at` date in `trips` and disappears for everyone outside it. To bring one back after checking it, run this in **SQL Editor**, with the trip's id:
+
+```sql
+update trips set hidden_at = null where id = '<trip id>';
+delete from trip_reports where trip_id = '<trip id>';
+```
+
+To take one down for good, delete the row in `trips`.
+
+Can wait: optional two-step sign-in (TOTP), and leaked-password checks (a paid Supabase feature).
 
 ## 4. Connect the app
 
@@ -56,6 +78,7 @@ Both are safe to be public: the database's row-level security decides what each 
 | --- | --- |
 | `EXPO_PUBLIC_SUPABASE_URL` | the Project URL |
 | `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | the publishable key |
+| `EXPO_PUBLIC_TURNSTILE_SITE_KEY` | the Turnstile site key (optional; see "Bot check" above) |
 
 Use the **Build** variables, not the runtime "Variables and Secrets" further up in Settings, which the build can't see. The values are baked in when the site is built, so retry the latest build from **Deployments** afterwards.
 

@@ -62,6 +62,8 @@ type TripStore = {
   inviteLink: (tripId: string) => Promise<string | null>;
   /** Make earlier invite links stop working and return a new one (trip author only). */
   resetInvite: (tripId: string) => Promise<string | null>;
+  /** Report someone else's public trip (spam, scams, unsafe or offensive). Three reports hide it for review. */
+  reportTrip: (tripId: string, reason: string) => Promise<void>;
   /** Join a trip from an invite code. Returns the trip id. */
   joinTrip: (code: string) => Promise<string>;
 };
@@ -153,6 +155,9 @@ function DemoStore({ children }: { children: ReactNode }) {
       swapDays: (tripId, dayA, dayB) => editTrip(tripId, (t) => ops.swapDays(t, dayA, dayB)),
       inviteLink: async () => null,
       resetInvite: async () => null,
+      reportTrip: async () => {
+        throw new Error('Sign in to report a trip.');
+      },
       joinTrip: async () => {
         throw new Error('Sign in to join a friend’s trip.');
       },
@@ -403,6 +408,10 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
         const { data, error } = await db.rpc('reset_trip_invite', { t: tripId });
         if (error) throw new Error(error.message);
         return `${siteUrl}/join/${data as string}`;
+      },
+      reportTrip: async (tripId, reason) => {
+        const { error } = await db.rpc('report_trip', { t: tripId, reason: reason.slice(0, 500) });
+        if (error) throw new Error(error.message);
       },
       joinTrip: async (code) => {
         const { data, error } = await db.rpc('join_trip', { invite: code });

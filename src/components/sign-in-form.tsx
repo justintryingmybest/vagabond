@@ -2,11 +2,15 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
+import { Captcha } from '@/components/captcha';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card } from '@/components/ui';
 import { FontFamily, Radius, Spacing } from '@/constants/theme';
 import { MIN_PASSWORD, useAuth } from '@/data/auth';
 import { useTheme } from '@/hooks/use-theme';
+import { turnstileSiteKey } from '@/lib/supabase-config';
+
+const BOT_CHECK = 'Wait for the bot check below to finish, then try again.';
 
 export function SignInForm({ allowDemo = true }: { allowDemo?: boolean }) {
   const auth = useAuth();
@@ -19,6 +23,12 @@ export function SignInForm({ allowDemo = true }: { allowDemo?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaRound, setCaptchaRound] = useState(0);
+  const newCaptcha = () => {
+    setCaptchaToken(null);
+    setCaptchaRound((n) => n + 1); // each check is good for one try
+  };
 
   const signUp = mode === 'signUp';
 
@@ -31,15 +41,17 @@ export function SignInForm({ allowDemo = true }: { allowDemo?: boolean }) {
     if (signUp && !name.trim()) return setError('Enter your name so friends know it’s you.');
     if (signUp && !/^[a-z0-9_]{2,30}$/.test(handle.trim().toLowerCase()))
       return setError('Pick a username of 2 to 30 letters, numbers or underscores.');
+    if (turnstileSiteKey && !captchaToken) return setError(BOT_CHECK);
     setBusy(true);
     if (signUp) {
-      const r = await auth.signUp(email, password, name, handle);
+      const r = await auth.signUp(email, password, name, handle, captchaToken);
       if (r.error) setError(r.error);
       else if (r.needsConfirmation) setNotice('Check your email and tap the link to finish signing up, then sign in here.');
     } else {
-      const msg = await auth.signIn(email, password);
+      const msg = await auth.signIn(email, password, captchaToken);
       if (msg) setError(msg);
     }
+    newCaptcha();
     setBusy(false);
   };
 
@@ -72,6 +84,7 @@ export function SignInForm({ allowDemo = true }: { allowDemo?: boolean }) {
           textContentType: signUp ? 'newPassword' : 'password',
           onSubmitEditing: submit,
         })}
+        <Captcha round={captchaRound} onToken={setCaptchaToken} />
         {error ? <ThemedText type="small" style={{ color: theme.warning }}>{error}</ThemedText> : null}
         {notice ? <ThemedText type="small" style={{ color: theme.success }}>{notice}</ThemedText> : null}
         {busy ? (
@@ -88,7 +101,9 @@ export function SignInForm({ allowDemo = true }: { allowDemo?: boolean }) {
             setError(null);
             setNotice(null);
             if (!email.includes('@')) return setError('Enter your email above, then tap “Forgot password?” again.');
-            const msg = await auth.sendPasswordReset(email);
+            if (turnstileSiteKey && !captchaToken) return setError(BOT_CHECK);
+            const msg = await auth.sendPasswordReset(email, captchaToken);
+            newCaptcha();
             if (msg) setError(msg);
             else setNotice('If that email has an account, a reset link is on its way.');
           }}>
