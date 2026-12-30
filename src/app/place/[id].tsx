@@ -28,6 +28,7 @@ import { openAt } from '@/integrations/sample/build';
 import { formatMoney } from '@/lib/costs';
 import { addDays } from '@/lib/dates';
 import { stopFromPlace } from '@/lib/place-stop';
+import { linkHost, safeUrl } from '@/lib/safe-url';
 import { uuid } from '@/lib/trip-ops';
 
 export default function PlaceScreen() {
@@ -62,6 +63,8 @@ export default function PlaceScreen() {
   const today = (new Date().getDay() + 6) % 7;
   const meta = [place.cuisine ?? cat.label, priceLabel(place.priceLevel), place.neighborhood].filter(Boolean).join(' · ');
   const isTour = place.category === 'tour';
+  // Partner data is untrusted: only open plain https links.
+  const bookUrl = safeUrl(place.bookingUrl);
   const credits = [...place.photos, ...(place.dishes ?? []).map((d) => d.photo)].filter(
     (p, i, all) => p?.credit && all.findIndex((q) => q?.credit === p.credit && q?.alt === p.alt) === i,
   );
@@ -120,11 +123,11 @@ export default function PlaceScreen() {
 
       <View style={[styles.row, styles.wrap]}>
         <Button label={adding ? 'Close' : 'Add to a trip'} onPress={() => setAdding((a) => !a)} />
-        {place.bookingUrl ? (
+        {bookUrl ? (
           <Button
             variant="secondary"
-            label={`Book on ${place.provider}`}
-            onPress={() => WebBrowser.openBrowserAsync(place.bookingUrl!)}
+            label={`Book on ${linkHost(bookUrl) || place.provider}`}
+            onPress={() => WebBrowser.openBrowserAsync(bookUrl)}
           />
         ) : null}
       </View>

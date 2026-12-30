@@ -129,7 +129,7 @@ function round(n: number) {
 export function samplePlacesNear(near: LatLng, areaName?: string): PlaceDetails[] {
   const city = cityFor(near);
   if (city) return city.spots.map((s) => expand(city, s));
-  const anchor = { at: { lat: round(near.lat), lng: round(near.lng) }, name: areaName || 'Your area' };
+  const anchor = { at: { lat: round(near.lat), lng: round(near.lng) }, name: (areaName || 'your area').slice(0, 60) };
   return generic.spots.map((s) => expand(generic, s, anchor));
 }
 
@@ -140,7 +140,11 @@ export function sampleDetails(id: string): PlaceDetails | undefined {
   const g = /^any@(-?[\d.]+),(-?[\d.]+),(.*)$/.exec(where);
   if (g) {
     const spot = generic.spots.find((s) => s.slug === slug);
-    const anchor = { at: { lat: +g[1], lng: +g[2] }, name: decodeURIComponent(g[3]) };
+    let name = 'your area';
+    try {
+      name = decodeURIComponent(g[3]).slice(0, 60) || name;
+    } catch {}
+    const anchor = { at: { lat: +g[1], lng: +g[2] }, name };
     return spot ? expand(generic, spot, anchor) : undefined;
   }
   const city = SAMPLE_CITIES.find((c) => c.id === where);
