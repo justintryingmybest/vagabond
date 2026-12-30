@@ -54,7 +54,7 @@ Custom domain (tripfork.app, registered on GoDaddy):
 2. In the repo, add an Actions variable `CUSTOM_DOMAIN` set to `tripfork.app` (Settings > Secrets and variables > Actions > Variables). The build then serves from the domain root and writes the `CNAME` file.
 3. In Settings > Pages, enter the same domain, wait for the DNS check, and tick **Enforce HTTPS**.
 
-Sign-in on the site turns on once the `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` Actions variables are set (see [docs/supabase-setup.md](docs/supabase-setup.md)). Until then it runs in demo mode on sample data.
+Sign-in on the site turns on once `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` are set as build variables in Cloudflare Pages (see [docs/supabase-setup.md](docs/supabase-setup.md)). Until then it runs in demo mode on sample data.
 
 ## Layout
 

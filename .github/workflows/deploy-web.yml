@@ -34,12 +34,6 @@ jobs:
         env:
           CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
           REPO_NAME: ${{ github.event.repository.name }}
-          # Sign-in and cloud saving. Both are public values (row-level
-          # security protects the data), so they are repository variables, not
-          # secrets. Without them the site runs in demo mode.
-          EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-          EXPO_PUBLIC_SITE_URL: ${{ vars.CUSTOM_DOMAIN && format('https://{0}', vars.CUSTOM_DOMAIN) || format('https://{0}.github.io/{1}', github.repository_owner, github.event.repository.name) }}
         run: |
           if [ -n "$CUSTOM_DOMAIN" ]; then export EXPO_BASE_URL=""; else export EXPO_BASE_URL="/$REPO_NAME"; fi
           npx expo export --platform web
