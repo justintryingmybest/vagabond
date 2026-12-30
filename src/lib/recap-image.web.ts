@@ -24,6 +24,9 @@ export type RecapInput = {
 
 export const recapSupported = typeof document !== 'undefined';
 
+/** The story card fits one row of up to 3 photos, or two rows of up to 6. */
+export const MAX_STORY_PHOTOS = 6;
+
 export const W = 1080;
 export const H = 1920;
 export const INK = '#14142B';
@@ -42,7 +45,7 @@ export async function renderRecap(input: RecapInput): Promise<Blob | null> {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   await document.fonts?.ready;
-  const photos = await Promise.all(input.photos.slice(0, 3).map(loadImage));
+  const photos = await Promise.all(input.photos.slice(0, MAX_STORY_PHOTOS).map(loadImage));
   if (input.kind === 'story') drawStory(ctx, input, photos.filter(Boolean) as HTMLImageElement[]);
   else drawSticker(ctx, input);
   return new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'));
@@ -106,7 +109,8 @@ function drawStory(ctx: CanvasRenderingContext2D, input: RecapInput, photos: HTM
 
   // Map.
   const mapTop = titleBottom + 30;
-  const mapH = photos.length ? 1120 - mapTop : 1450 - mapTop;
+  const twoRows = photos.length > 3;
+  const mapH = (photos.length ? (twoRows ? 930 : 1120) : 1450) - mapTop;
   ctx.fillStyle = PANEL;
   roundRect(ctx, pad, mapTop, W - 2 * pad, mapH, 36);
   ctx.fill();
@@ -132,8 +136,14 @@ function drawStory(ctx: CanvasRenderingContext2D, input: RecapInput, photos: HTM
   if (photos.length) {
     const top = statsTop + 170;
     const gap = 18;
-    const pw2 = (W - 2 * pad - gap * (photos.length - 1)) / photos.length;
-    photos.forEach((img, i) => drawCover(ctx, img, pad + i * (pw2 + gap), top, pw2, 330, 28));
+    // 1–3 photos in one row; 4 as 2+2, 5 as 3+2, 6 as 3+3.
+    const firstRow = twoRows ? Math.ceil(photos.length / 2) : photos.length;
+    const rows = twoRows ? [photos.slice(0, firstRow), photos.slice(firstRow)] : [photos];
+    const rowH = twoRows ? (330 + 190 - gap) / 2 : 330;
+    rows.forEach((row, r) => {
+      const pw2 = (W - 2 * pad - gap * (row.length - 1)) / row.length;
+      row.forEach((img, i) => drawCover(ctx, img, pad + i * (pw2 + gap), top + r * (rowH + gap), pw2, rowH, 28));
+    });
   }
 
   // Footer: brand, link, fork button.
