@@ -23,7 +23,7 @@ What works now:
 - **Preferences:** interests, hotels vs Airbnb vs hostels, and hotel loyalty programs (World of Hyatt, Marriott Bonvoy, Hilton Honors, IHG, Accor); plans suggest a place to stay that favors programs you belong to
 - **Trending and events:** Discover shows trips trending this week (recent forks), trips built around events like Oktoberfest and music festivals, and the most forked of all time; Plan labels trending and event trips too
 
-Not built yet: offline editing, CAPTCHA and two-step sign-in, AI trip drafting, recap images, and the real partner APIs. Places, excursions, and flights use mocks in `src/integrations/mock.ts` until the paid APIs are priced out.
+Not built yet: offline editing, two-step sign-in, AI trip drafting (rules for any AI feature: [docs/ai-safety.md](docs/ai-safety.md)), recap images, and the real partner APIs. Places, excursions, and flights use mocks in `src/integrations/mock.ts` until the paid APIs are priced out.
 
 ## Run it
 
@@ -76,6 +76,7 @@ Sign-in on the site turns on once `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SU
 | `src/lib/passport.ts` | Stamps, badges, points, and rankings |
 | `src/lib/lodging.ts` | Ranks places to stay by lodging type and loyalty programs |
 | `public/_headers` | Security headers for the website (Content-Security-Policy and friends). Add any new API host to `connect-src` |
+| `src/lib/safe-url.ts` | The only way the app opens links people typed: https only |
 | `supabase/migrations/` | Postgres schema with row-level security (paste into Supabase's SQL Editor) |
 
 ## Stack
