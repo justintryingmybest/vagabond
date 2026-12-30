@@ -3,6 +3,10 @@
  */
 import type { Stop, Trip, User } from '@/lib/types';
 
+import { californiaTrip } from './examples/california';
+import { croatiaTrip, justin } from './examples/croatia';
+import { germanyTrip } from './examples/germany';
+
 export const CURRENT_USER_ID = 'u-me';
 
 export const users: User[] = [
@@ -13,6 +17,7 @@ export const users: User[] = [
   { id: 'u-maya', name: 'Maya', handle: 'maya', interests: ['culinary', 'art'], lodging: 'any', loyalty: ['hilton'] },
   { id: 'u-jordan', name: 'Jordan', handle: 'jordan', interests: ['nightlife', 'outdoors'], lodging: 'rental', loyalty: [] },
   { id: 'u-priya', name: 'Priya', handle: 'priya', interests: ['history', 'museums'], lodging: 'hotel', loyalty: ['ihg'] },
+  justin,
 ];
 
 const stop = (s: Partial<Stop> & Pick<Stop, 'id' | 'title' | 'kind' | 'location'>): Stop => ({
@@ -23,6 +28,10 @@ const stop = (s: Partial<Stop> & Pick<Stop, 'id' | 'title' | 'kind' | 'location'
 });
 
 export const seedTrips: Trip[] = [
+  // Real trips shared by travelers (src/data/examples/).
+  croatiaTrip,
+  germanyTrip,
+  californiaTrip,
   {
     id: 't-lisbon',
     title: 'Lisbon long weekend',

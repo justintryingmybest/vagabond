@@ -12,6 +12,7 @@ import { tripLink, useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { MAX_STORY_PHOTOS, recapSupported, renderRecap, saveImage, shareImage } from '@/lib/recap-image';
 import { MAX_VIDEO_PHOTOS, renderRouteVideo, shareVideo, videoSupported, type VideoResult } from '@/lib/recap-video';
+import { tripPhotos } from '@/lib/photos';
 import { shareLink } from '@/lib/share';
 
 type Kind = 'story' | 'sticker' | 'video';
@@ -58,6 +59,34 @@ export default function RecapScreen() {
       cancelled = true;
     };
   }, [trip, kind, showCost, photos, store.me.handle, shortLink]);
+
+  // Start with the photos already on the trip's stops, so a recap works in one tap.
+  const tripId = trip?.id;
+  useEffect(() => {
+    if (!trip || !recapSupported) return;
+    const list = tripPhotos(trip, '').slice(0, MAX_VIDEO_PHOTOS);
+    if (!list.length) return;
+    let cancelled = false;
+    Promise.all(
+      list.map(async ({ src }) => {
+        const res = await fetch(src);
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        return new File([blob], src.split('/').pop() ?? 'photo.jpg', { type: blob.type || 'image/jpeg' });
+      }),
+    )
+      .then((files) => {
+        if (cancelled) return;
+        const ok = files.filter((f): f is File => !!f);
+        if (ok.length) setPhotos((cur) => (cur.length ? cur : ok));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // Only when a different trip opens; a later pick replaces these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tripId]);
 
   // A changed photo or pacing makes the old video out of date.
   useEffect(() => setVideo(null), [photos, voiceOver]);
