@@ -20,7 +20,7 @@ Takes about 10 minutes.
 Supabase's built-in email sender only delivers to members of your Supabase team and only 2 emails an hour, so for the beta, accounts are email + password with no confirmation email:
 
 1. **Authentication > Sign In / Providers > Email**: keep Email enabled, turn **Confirm email** off, and save.
-2. **Authentication > URL Configuration**: set **Site URL** to `https://tripfork.app` and add `https://tripfork.app/**` under **Redirect URLs** (plus `https://*.pages.dev/**` if you want Cloudflare preview builds to sign in too).
+2. **Authentication > URL Configuration**: set **Site URL** to `https://tripfork.app` and add `https://tripfork.app/**` under **Redirect URLs** (plus `https://*.workers.dev/**` if you want Cloudflare preview builds to sign in too).
 
 Later, to send real emails (confirmations, password resets, magic links), connect a free email sender such as Resend or Brevo under **Authentication > Emails > SMTP Settings**, then turn Confirm email back on. The app already handles the "check your email" step.
 
@@ -33,14 +33,14 @@ From **Project Settings > API Keys**, copy:
 
 Both are safe to be public: the database's row-level security decides what each person can read and change. Never use the **secret** key (`sb_secret_...`) anywhere in the app or repo.
 
-**Website:** the site is built and hosted on Cloudflare Pages. In Cloudflare, open **Workers & Pages >** the TripFork project **> Settings > Variables and Secrets** and add two plain-text variables, for both **Production** and **Preview**:
+**Website:** the site is built and hosted by Cloudflare (a Worker serving static files). In Cloudflare, open **Workers & Pages > vagabond > Settings > Build > Variables and secrets** and add two build variables:
 
 | Name | Value |
 | --- | --- |
 | `EXPO_PUBLIC_SUPABASE_URL` | the Project URL |
 | `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | the publishable key |
 
-They are baked in when the site is built, so start a new build afterwards (**Deployments >** latest deployment **> Retry deployment**).
+Use the **Build** variables, not the runtime "Variables and Secrets" further up in Settings, which the build can't see. The values are baked in when the site is built, so retry the latest build from **Deployments** afterwards.
 
 **Running locally / iPhone builds:** copy `.env.example` to `.env.local` and fill in the same two values.
 
