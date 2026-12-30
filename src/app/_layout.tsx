@@ -72,6 +72,7 @@ function Routes() {
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="trip/[id]" options={{ title: 'Trip', headerBackTitle: 'Back' }} />
+        <Stack.Screen name="place/[id]" options={{ title: 'Place', headerBackTitle: 'Back' }} />
         <Stack.Screen name="recap/[id]" options={{ title: 'Share recap', headerBackTitle: 'Back' }} />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>

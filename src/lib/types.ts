@@ -74,6 +74,8 @@ export type Stop = {
   booking: Booking;
   /** Members who opted out of this stop (personal itinerary variation). */
   skippedBy: string[];
+  /** The place page this stop came from, if any. */
+  placeId?: string;
 };
 
 export type Day = { id: string; date: string; title?: string; stops: Stop[] };

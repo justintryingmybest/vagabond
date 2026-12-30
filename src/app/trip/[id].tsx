@@ -251,7 +251,17 @@ function StopRow({
           </ThemedText>
         </View>
         <View style={styles.flex}>
-          <ThemedText type="smallBold">{stop.title}</ThemedText>
+          {stop.placeId ? (
+            <ThemedText
+              type="smallBold"
+              style={{ color: theme.tint }}
+              accessibilityRole="link"
+              onPress={() => router.push({ pathname: '/place/[id]', params: { id: stop.placeId! } })}>
+              {stop.title} ›
+            </ThemedText>
+          ) : (
+            <ThemedText type="smallBold">{stop.title}</ThemedText>
+          )}
           <ThemedText type="small" themeColor="textSecondary">
             {[stop.startTime, stop.kind, ...stop.tags].filter(Boolean).join(' · ')}
           </ThemedText>

@@ -21,7 +21,7 @@ import {
 import { supabase } from '@/lib/supabase';
 import { siteUrl } from '@/lib/supabase-config';
 import * as ops from '@/lib/trip-ops';
-import type { Booking, Trip, User } from '@/lib/types';
+import type { Booking, Stop, Trip, User } from '@/lib/types';
 
 import { useAuth } from './auth';
 import { CURRENT_USER_ID, seedForkCounts, seedRecentForks, seedTrips, users as seedUsers } from './seed';
@@ -56,6 +56,8 @@ type TripStore = {
   fork: (src: Trip | string, opts?: ops.ForkOptions) => string | undefined;
   /** Add a new trip (e.g. from a proposal) owned by the current user. */
   addTrip: (trip: Omit<Trip, 'id' | 'authorId' | 'members'>) => string;
+  /** Add a stop to the end of a day. */
+  addStop: (tripId: string, dayId: string, stop: Stop) => void;
   /** Swap the plans (stops and titles) of two days, keeping their dates. */
   swapDays: (tripId: string, dayA: string, dayB: string) => void;
   /** Link that lets friends join a trip. Null in demo mode. */
@@ -150,6 +152,7 @@ function DemoStore({ children }: { children: ReactNode }) {
         setTrips((all) => [{ ...input, id, authorId: me, members: [{ userId: me, role: 'owner' }] }, ...all]);
         return id;
       },
+      addStop: (tripId, dayId, stop) => editTrip(tripId, (t) => ops.addStop(t, dayId, stop)),
       swapDays: (tripId, dayA, dayB) => editTrip(tripId, (t) => ops.swapDays(t, dayA, dayB)),
       inviteLink: async () => null,
       resetInvite: async () => null,
@@ -392,6 +395,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
         insertTrip({ ...input, id, authorId: userId, members: [{ userId, role: 'owner' }] });
         return id;
       },
+      addStop: (tripId, dayId, stop) => editTrip(tripId, (t) => ops.addStop(t, dayId, stop)),
       swapDays: (tripId, dayA, dayB) => editTrip(tripId, (t) => ops.swapDays(t, dayA, dayB)),
       inviteLink: async (tripId) => {
         await queue.current.get(tripId); // a brand-new trip may still be saving

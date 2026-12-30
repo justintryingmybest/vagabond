@@ -1,12 +1,14 @@
 /**
  * Offline stand-ins for paid APIs. Data is illustrative, not real inventory.
  */
-import type { Interest, LatLng } from '@/lib/types';
+import type { LatLng } from '@/lib/types';
 
 import type { LodgingOption } from '@/lib/lodging';
 
+import { sampleDetails, samplePlacesNear } from './sample/build';
 import type {
   ExcursionsProvider,
+  PlaceDetails,
   LodgingProvider,
   FlightsProvider,
   PlaceResult,
@@ -18,48 +20,48 @@ const jitter = (base: LatLng, i: number): LatLng => ({
   lng: base.lng + Math.cos(i * 1.3) * 0.02,
 });
 
-const SAMPLE: { name: string; tags: Interest[] }[] = [
-  { name: 'Old Town walking route', tags: ['history', 'outdoors'] },
-  { name: 'City art museum', tags: ['museums', 'art'] },
-  { name: 'Night market', tags: ['culinary', 'nightlife'] },
-  { name: 'Riverside park', tags: ['outdoors', 'relaxation'] },
-  { name: 'Cocktail bar', tags: ['nightlife'] },
-  { name: 'Local food hall', tags: ['culinary'] },
-];
-
 export const mockPlaces: PlacesProvider = {
   async search(query, near, interests) {
-    const results: PlaceResult[] = SAMPLE.map((s, i) => ({
-      id: `mock-place-${i}`,
-      name: query ? `${s.name} (${query})` : s.name,
-      location: jitter(near, i),
-      rating: 4 + ((i * 3) % 10) / 10,
-      reviewCount: 120 + i * 37,
-      tags: s.tags,
-    }));
+    const all = samplePlacesNear(near, query).filter((p) => p.category !== 'tour');
+    const results: PlaceResult[] = all.map(toResult);
     if (!interests?.length) return results;
     return results.filter((r) => r.tags.some((t) => interests.includes(t)));
   },
+  async details(id) {
+    return sampleDetails(id);
+  },
 };
 
+/** Lists only get the summary fields, like a live provider would send. */
+function toResult(p: PlaceDetails): PlaceResult {
+  const { description, photos, address, hours, dishes, highlights, goodToKnow, reviews, website, ...r } = p;
+  return r;
+}
+
 export const mockExcursions: ExcursionsProvider = {
-  async search(destination, near) {
-    return [
-      { title: `${destination} food tour`, mins: 180, price: 8900, tags: ['culinary'] },
-      { title: `${destination} day hike`, mins: 360, price: 6500, tags: ['outdoors'] },
-      { title: `${destination} history walk`, mins: 120, price: 3500, tags: ['history'] },
-      { title: `${destination} sunset boat trip`, mins: 120, price: 5400, tags: ['outdoors', 'nightlife'] },
-    ].map((x, i) => ({
-      id: `mock-exc-${i}`,
-      title: x.title,
-      location: jitter(near, i + 7),
-      priceCents: x.price,
-      currency: 'USD',
-      durationMinutes: x.mins,
-      rating: 4.6,
-      bookingUrl: 'https://www.viator.com/',
-      provider: 'Viator (mock)',
-      tags: x.tags as Interest[],
+  async search(destination, near, interests) {
+    const tours = samplePlacesNear(near, destination).filter((p) => p.category === 'tour');
+    const picked = interests?.length
+      ? [...tours].sort(
+          (a, b) =>
+            Number(b.tags.some((t) => interests.includes(t))) - Number(a.tags.some((t) => interests.includes(t))),
+        )
+      : tours;
+    return picked.map((t) => ({
+      id: t.id,
+      placeId: t.id,
+      title: t.name,
+      location: t.location,
+      priceCents: t.priceCents ?? 0,
+      currency: t.currency ?? 'USD',
+      durationMinutes: t.durationMinutes ?? 120,
+      rating: t.rating,
+      reviewCount: t.reviewCount,
+      bookingUrl: t.bookingUrl ?? 'https://www.viator.com/',
+      provider: 'Viator',
+      tags: t.tags,
+      photo: t.photo,
+      sample: true,
     }));
   },
 };
