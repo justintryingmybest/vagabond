@@ -5,7 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, TextInput, View, type TextInp
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card } from '@/components/ui';
 import { FontFamily, Radius, Spacing } from '@/constants/theme';
-import { useAuth } from '@/data/auth';
+import { MIN_PASSWORD, useAuth } from '@/data/auth';
 import { useTheme } from '@/hooks/use-theme';
 
 export function SignInForm({ allowDemo = true }: { allowDemo?: boolean }) {
@@ -26,7 +26,8 @@ export function SignInForm({ allowDemo = true }: { allowDemo?: boolean }) {
     setError(null);
     setNotice(null);
     if (!email.includes('@')) return setError('Enter your email address.');
-    if (password.length < 6) return setError('Use a password of at least 6 characters.');
+    if (password.length < (signUp ? MIN_PASSWORD : 1))
+      return setError(signUp ? `Use a password of at least ${MIN_PASSWORD} characters.` : 'Enter your password.');
     if (signUp && !name.trim()) return setError('Enter your name so friends know it’s you.');
     if (signUp && !/^[a-z0-9_]{2,30}$/.test(handle.trim().toLowerCase()))
       return setError('Pick a username of 2 to 30 letters, numbers or underscores.');
@@ -63,7 +64,7 @@ export function SignInForm({ allowDemo = true }: { allowDemo?: boolean }) {
           : null}
         {field({ placeholder: 'Email', value: email, onChangeText: setEmail, keyboardType: 'email-address', autoComplete: 'email', textContentType: 'emailAddress', inputMode: 'email' })}
         {field({
-          placeholder: 'Password',
+          placeholder: signUp ? `Password (${MIN_PASSWORD}+ characters)` : 'Password',
           value: password,
           onChangeText: setPassword,
           secureTextEntry: true,
@@ -79,6 +80,23 @@ export function SignInForm({ allowDemo = true }: { allowDemo?: boolean }) {
           <Button label={signUp ? 'Create account' : 'Sign in'} onPress={submit} />
         )}
       </Card>
+
+      {!signUp ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={async () => {
+            setError(null);
+            setNotice(null);
+            if (!email.includes('@')) return setError('Enter your email above, then tap “Forgot password?” again.');
+            const msg = await auth.sendPasswordReset(email);
+            if (msg) setError(msg);
+            else setNotice('If that email has an account, a reset link is on its way.');
+          }}>
+          <ThemedText type="small" themeColor="textSecondary" style={styles.center}>
+            Forgot password?
+          </ThemedText>
+        </Pressable>
+      ) : null}
 
       <Pressable
         accessibilityRole="button"

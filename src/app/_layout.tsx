@@ -78,6 +78,7 @@ function Routes() {
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
       </Stack.Protected>
       <Stack.Screen name="join/[code]" options={{ title: 'Join trip', headerBackTitle: 'Back' }} />
+      <Stack.Screen name="reset-password" options={{ title: 'Reset password' }} />
       {/* Public trip pages and forking work signed out; forking asks for sign-in on the page. */}
       <Stack.Screen name="t/[slug]" options={{ title: 'Trip', headerBackTitle: 'Back' }} />
       <Stack.Screen name="fork/[id]" options={{ title: 'Fork this trip', headerBackTitle: 'Back' }} />

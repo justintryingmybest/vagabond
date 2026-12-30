@@ -6,6 +6,8 @@ import { supabaseKey, supabaseUrl } from './supabase-config';
 export const supabase =
   supabaseUrl && supabaseKey && typeof window !== 'undefined'
     ? createClient(supabaseUrl, supabaseKey, {
-        auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: false },
+        // Email links (confirmation, password reset) land on the site with the
+        // session in the URL; supabase-js reads it and removes it from the URL.
+        auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true },
       })
     : null;
