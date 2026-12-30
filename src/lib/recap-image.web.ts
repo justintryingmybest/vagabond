@@ -22,14 +22,14 @@ export type RecapInput = {
 
 export const recapSupported = typeof document !== 'undefined';
 
-const W = 1080;
-const H = 1920;
-const INK = '#0B1220';
-const PANEL = '#141D31';
-const LINE = '#2A3550';
-const MUTED = '#A9B3C9';
-const ACCENT = '#5B8CFF';
-const WHITE = '#F4F6FB';
+export const W = 1080;
+export const H = 1920;
+export const INK = '#0B1220';
+export const PANEL = '#141D31';
+export const LINE = '#2A3550';
+export const MUTED = '#A9B3C9';
+export const ACCENT = '#5B8CFF';
+export const WHITE = '#F4F6FB';
 const FONT = 'Inter, "SF Pro Display", -apple-system, system-ui, "Segoe UI", Roboto, sans-serif';
 
 export async function renderRecap(input: RecapInput): Promise<Blob | null> {
@@ -252,7 +252,7 @@ function labelled(n: number): Set<number> {
 }
 
 /** A smooth line through every stop (Catmull-Rom curve as Bézier segments). */
-function smoothPath(ctx: CanvasRenderingContext2D, pts: Point[]) {
+export function smoothPath(ctx: CanvasRenderingContext2D, pts: Point[]) {
   ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 0; i < pts.length - 1; i++) {
     const p0 = pts[Math.max(0, i - 1)];
@@ -270,7 +270,7 @@ function smoothPath(ctx: CanvasRenderingContext2D, pts: Point[]) {
   }
 }
 
-function drawCover(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number, r: number) {
+export function drawCover(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number, r: number) {
   const s = Math.max(w / img.naturalWidth, h / img.naturalHeight);
   const sw = w / s;
   const sh = h / s;
@@ -281,7 +281,7 @@ function drawCover(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: numb
   ctx.restore();
 }
 
-function drawForkIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number, color: string) {
+export function drawForkIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number, color: string) {
   ctx.save();
   ctx.strokeStyle = color;
   ctx.lineWidth = 4;
@@ -302,7 +302,7 @@ function drawForkIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number, col
 
 type TextOpts = { size: number; weight?: number; color: string; align?: CanvasTextAlign; baseline?: CanvasTextBaseline };
 
-function text(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, o: TextOpts) {
+export function text(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, o: TextOpts) {
   ctx.font = font(o.size, o.weight ?? 500);
   ctx.fillStyle = o.color;
   ctx.textAlign = o.align ?? 'left';
@@ -311,14 +311,14 @@ function text(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, o:
 }
 
 /** Shrinks the text until it fits `maxW`. */
-function fitText(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, maxW: number, size: number, weight: number, color: string) {
+export function fitText(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, maxW: number, size: number, weight: number, color: string) {
   let sz = size;
   ctx.font = font(sz, weight);
   while (sz > 14 && ctx.measureText(s).width > maxW) ctx.font = font((sz -= 2), weight);
   text(ctx, s, x, y, { size: sz, weight, color });
 }
 
-function wrap(ctx: CanvasRenderingContext2D, s: string, maxW: number, f: string, maxLines: number): string[] {
+export function wrap(ctx: CanvasRenderingContext2D, s: string, maxW: number, f: string, maxLines: number): string[] {
   ctx.font = f;
   const words = s.split(/\s+/);
   const lines: string[] = [];
@@ -342,14 +342,14 @@ function wrap(ctx: CanvasRenderingContext2D, s: string, maxW: number, f: string,
   return lines;
 }
 
-const font = (size: number, weight: number) => `${weight} ${size}px ${FONT}`;
+export const font = (size: number, weight: number) => `${weight} ${size}px ${FONT}`;
 
-function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+export function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
 }
 
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -369,7 +369,7 @@ function shortMoney(cents: number, currency: string): string {
   return `${symbol}${(cents / 100_000).toFixed(1).replace(/\.0$/, '')}k`;
 }
 
-function loadImage(blob: Blob): Promise<HTMLImageElement | null> {
+export function loadImage(blob: Blob): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
     const img = new Image();

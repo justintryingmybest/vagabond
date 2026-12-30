@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { dateRange, projectRoute, recapStats, routeStops } from './recap.ts';
+import { dateRange, pickHighlights, projectRoute, recapStats, routeStops, sceneAt, videoTimeline } from './recap.ts';
 import type { Stop, Trip } from './types.ts';
 
 const stop = (id: string, kind: Stop['kind'], lat: number, lng: number, priceCents?: number): Stop => ({
@@ -59,4 +59,19 @@ test('routes fit the box with padding and keep north up', () => {
 test('date ranges read naturally', () => {
   assert.equal(dateRange('2026-10-04', '2026-10-13'), 'Oct 4 – 13, 2026');
   assert.equal(dateRange('2026-09-28', '2026-10-03'), 'Sep 28 – Oct 3, 2026');
+});
+
+test('highlights spread along the route and keep both ends', () => {
+  assert.deepEqual(pickHighlights(4, 6), [0, 1, 2, 3]);
+  assert.deepEqual(pickHighlights(11, 6), [0, 2, 4, 6, 8, 10]);
+});
+
+test('the video timeline is continuous and voice-over pacing is slower', () => {
+  const fast = videoTimeline(3, false);
+  assert.deepEqual(fast.map((s) => s.kind), ['intro', 'stop', 'travel', 'stop', 'travel', 'stop', 'outro']);
+  for (let i = 1; i < fast.length; i++) assert.equal(fast[i].start, fast[i - 1].end);
+  const slow = videoTimeline(3, true);
+  assert.ok(slow[slow.length - 1].end > fast[fast.length - 1].end + 5);
+  assert.equal(sceneAt(fast, 0).kind, 'intro');
+  assert.equal(sceneAt(fast, 999).kind, 'outro');
 });

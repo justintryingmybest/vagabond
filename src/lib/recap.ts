@@ -70,3 +70,42 @@ export function dateRange(start: string, end: string): string {
   const b = sameMonth ? fmt(end, { day: 'numeric' }) : fmt(end, { month: 'short', day: 'numeric' });
   return start === end ? `${a}, ${year}` : `${a} – ${b}, ${year}`;
 }
+
+// Route video ---------------------------------------------------------------
+
+/** Up to `max` stops spread along the route, always including the first and last. */
+export function pickHighlights(count: number, max: number): number[] {
+  if (count <= max) return [...Array(count).keys()];
+  return [...Array(max).keys()].map((k) => Math.round((k * (count - 1)) / (max - 1)));
+}
+
+export type VideoScene =
+  | { kind: 'intro'; start: number; end: number }
+  | { kind: 'travel'; start: number; end: number; from: number; to: number }
+  | { kind: 'stop'; start: number; end: number; at: number }
+  | { kind: 'outro'; start: number; end: number };
+
+/**
+ * Timeline in seconds for the route video: title, then for each highlight the
+ * dot travels there and the video cuts to that stop, then the end card.
+ * Voice-over pacing holds each stop longer so people can talk over it.
+ */
+export function videoTimeline(highlights: number, voiceOver: boolean): VideoScene[] {
+  const hold = voiceOver ? 4 : 1.6;
+  const travel = voiceOver ? 1.4 : 1;
+  const scenes: VideoScene[] = [{ kind: 'intro', start: 0, end: voiceOver ? 2.5 : 1.8 }];
+  let t = scenes[0].end;
+  for (let i = 0; i < highlights; i++) {
+    if (i > 0) {
+      scenes.push({ kind: 'travel', start: t, end: t + travel, from: i - 1, to: i });
+      t += travel;
+    }
+    scenes.push({ kind: 'stop', start: t, end: t + hold, at: i });
+    t += hold;
+  }
+  scenes.push({ kind: 'outro', start: t, end: t + (voiceOver ? 3.5 : 2.6) });
+  return scenes;
+}
+
+export const sceneAt = (scenes: VideoScene[], t: number): VideoScene =>
+  scenes.find((s) => t < s.end) ?? scenes[scenes.length - 1];

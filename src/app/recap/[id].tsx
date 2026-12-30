@@ -4,17 +4,26 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
+import { VideoPreview } from '@/components/video-preview';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card, SectionTitle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { tripLink, useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
-import { recapSupported, renderRecap, saveImage, shareImage, type RecapKind } from '@/lib/recap-image';
+import { recapSupported, renderRecap, saveImage, shareImage } from '@/lib/recap-image';
+import { MAX_VIDEO_PHOTOS, renderRouteVideo, shareVideo, videoSupported, type VideoResult } from '@/lib/recap-video';
 import { shareLink } from '@/lib/share';
 
-const KINDS: { id: RecapKind; label: string; hint: string }[] = [
+type Kind = 'story' | 'sticker' | 'video';
+
+const KINDS: { id: Kind; label: string; hint: string }[] = [
   { id: 'story', label: 'Story card', hint: 'Map, stats and up to 3 photos on one card.' },
   { id: 'sticker', label: 'Sticker', hint: 'See-through route and stats. Lay it over your own photo or clip in Instagram or TikTok.' },
+  {
+    id: 'video',
+    label: 'Route video',
+    hint: `The dot travels your route and cuts to a photo at each highlight. Add up to ${MAX_VIDEO_PHOTOS} photos in trip order.`,
+  },
 ];
 
 export default function RecapScreen() {
@@ -22,7 +31,10 @@ export default function RecapScreen() {
   const store = useTrips();
   const theme = useTheme();
   const trip = store.getTrip(id);
-  const [kind, setKind] = useState<RecapKind>('story');
+  const [kind, setKind] = useState<Kind>('story');
+  const [voiceOver, setVoiceOver] = useState(false);
+  const [video, setVideo] = useState<(VideoResult & { url: string }) | null>(null);
+  const [recording, setRecording] = useState<number | null>(null);
   const [showCost, setShowCost] = useState(false);
   const [photos, setPhotos] = useState<File[]>([]);
   const [image, setImage] = useState<{ blob: Blob; url: string } | null>(null);
@@ -33,7 +45,7 @@ export default function RecapScreen() {
   const shortLink = link.replace(/^https?:\/\//, '');
 
   useEffect(() => {
-    if (!trip || !recapSupported) return;
+    if (!trip || !recapSupported || kind === 'video') return;
     let cancelled = false;
     renderRecap({ kind, trip, handle: store.me.handle, link: shortLink, photos, showCost }).then((blob) => {
       if (cancelled || !blob) return;
@@ -46,6 +58,9 @@ export default function RecapScreen() {
       cancelled = true;
     };
   }, [trip, kind, showCost, photos, store.me.handle, shortLink]);
+
+  // A changed photo or pacing makes the old video out of date.
+  useEffect(() => setVideo(null), [photos, voiceOver]);
 
   useEffect(() => () => {
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
@@ -75,10 +90,31 @@ export default function RecapScreen() {
     input.type = 'file';
     input.accept = 'image/*';
     input.multiple = true;
-    input.onchange = () => setPhotos(Array.from(input.files ?? []).slice(0, 3));
+    const max = kind === 'video' ? MAX_VIDEO_PHOTOS : 3;
+    input.onchange = () => setPhotos(Array.from(input.files ?? []).slice(0, max));
     input.click();
   };
   const copyLink = () => navigator.clipboard?.writeText(link).catch(() => undefined);
+  const makeVideo = async () => {
+    setStatus(null);
+    setRecording(0);
+    try {
+      const out = await renderRouteVideo({
+        trip,
+        handle: store.me.handle,
+        link: shortLink,
+        photos,
+        voiceOver,
+        onProgress: setRecording,
+      });
+      if (!out) setStatus('This browser can’t record video. Try Safari or Chrome.');
+      else setVideo({ ...out, url: URL.createObjectURL(out.blob) });
+    } finally {
+      setRecording(null);
+    }
+  };
+  const isVideo = kind === 'video';
+  const maxPhotos = isVideo ? MAX_VIDEO_PHOTOS : 3;
 
   return (
     <Screen inTabs={false} title="Share your trip" subtitle={trip.title}>
@@ -118,7 +154,23 @@ export default function RecapScreen() {
           </ThemedText>
 
           <View style={[styles.preview, { backgroundColor: kind === 'sticker' ? '#4A5A78' : theme.backgroundElement }]}>
-            {image ? (
+            {isVideo ? (
+              video ? (
+                <VideoPreview uri={video.url} label="Preview of the route video" />
+              ) : recording !== null ? (
+                <View style={styles.center}>
+                  <ActivityIndicator />
+                  <ThemedText type="small" themeColor="textSecondary">{`Making your video… ${Math.round(recording * 100)}%`}</ThemedText>
+                </View>
+              ) : (
+                <View style={styles.center}>
+                  <ThemedText type="small" themeColor="textSecondary" style={styles.centerText}>
+                    {videoSupported ? 'Pick your photos, then make the video. It takes about as long as the video plays.' : 'This browser can’t record video. Try Safari or Chrome.'}
+                  </ThemedText>
+                  {videoSupported ? <Button label="Make video" onPress={makeVideo} /> : null}
+                </View>
+              )
+            ) : image ? (
               <Image source={{ uri: image.url }} style={styles.image} accessibilityLabel={`Preview of the ${kind} image`} />
             ) : (
               <ActivityIndicator />
@@ -127,40 +179,71 @@ export default function RecapScreen() {
 
           <SectionTitle>Options</SectionTitle>
           <Card>
-            {kind === 'story' ? (
+            {kind !== 'sticker' ? (
               <View style={styles.row}>
                 <ThemedText type="small" style={styles.flex}>
-                  {photos.length ? `${photos.length} photo${photos.length > 1 ? 's' : ''} from your trip` : 'Add up to 3 photos from your trip'}
+                  {photos.length
+                    ? `${Math.min(photos.length, maxPhotos)} photo${photos.length > 1 ? 's' : ''} from your trip`
+                    : `Add up to ${maxPhotos} photos from your trip`}
                 </ThemedText>
                 <Button variant="secondary" label={photos.length ? 'Change' : 'Add photos'} onPress={pickPhotos} />
               </View>
             ) : null}
-            <View style={styles.row}>
-              <ThemedText type="small" style={styles.flex}>
-                Show what it cost per person
-              </ThemedText>
-              <Switch value={showCost} onValueChange={setShowCost} accessibilityLabel="Show what it cost per person" />
-            </View>
+            {isVideo ? (
+              <View style={styles.row}>
+                <View style={styles.flex}>
+                  <ThemedText type="small">Voice-over pacing</ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Holds each stop about 4 seconds so you can talk over it in TikTok or Reels.
+                  </ThemedText>
+                </View>
+                <Switch value={voiceOver} onValueChange={setVoiceOver} accessibilityLabel="Voice-over pacing" />
+              </View>
+            ) : (
+              <View style={styles.row}>
+                <ThemedText type="small" style={styles.flex}>
+                  Show what it cost per person
+                </ThemedText>
+                <Switch value={showCost} onValueChange={setShowCost} accessibilityLabel="Show what it cost per person" />
+              </View>
+            )}
           </Card>
 
           <View style={styles.actions}>
-            <Button
-              label="Share image"
-              onPress={async () => {
-                if (!image) return;
-                copyLink(); // ready to paste into Instagram's link sticker
-                setStatus(await shareImage(image.blob, fileBase));
-              }}
-            />
-            <Button
-              variant="secondary"
-              label="Save image"
-              onPress={() => {
-                if (!image) return;
-                saveImage(image.blob, fileBase);
-                setStatus('Image saved.');
-              }}
-            />
+            {isVideo ? (
+              video ? (
+                <>
+                  <Button
+                    label="Share video"
+                    onPress={async () => {
+                      copyLink();
+                      setStatus(await shareVideo(video, `tripfork-${trip.slug ?? trip.id}-route.${video.ext}`));
+                    }}
+                  />
+                  <Button variant="secondary" label="Make again" onPress={makeVideo} />
+                </>
+              ) : null
+            ) : (
+              <>
+                <Button
+                  label="Share image"
+                  onPress={async () => {
+                    if (!image) return;
+                    copyLink(); // ready to paste into Instagram's link sticker
+                    setStatus(await shareImage(image.blob, fileBase));
+                  }}
+                />
+                <Button
+                  variant="secondary"
+                  label="Save image"
+                  onPress={() => {
+                    if (!image) return;
+                    saveImage(image.blob, fileBase);
+                    setStatus('Image saved.');
+                  }}
+                />
+              </>
+            )}
             <Button
               variant="secondary"
               label="Copy link"
@@ -191,6 +274,8 @@ const styles = StyleSheet.create({
   kind: { borderWidth: 1, borderRadius: 22, minHeight: 44, paddingHorizontal: Spacing.three, justifyContent: 'center' },
   preview: { marginTop: Spacing.three, borderRadius: 16, alignItems: 'center', justifyContent: 'center', padding: Spacing.three, minHeight: 300 },
   image: { width: 270, height: 480, borderRadius: 12 },
+  center: { alignItems: 'center', gap: Spacing.three, maxWidth: 300 },
+  centerText: { textAlign: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44 },
   flex: { flex: 1 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.three },
