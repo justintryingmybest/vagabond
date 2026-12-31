@@ -6,7 +6,8 @@
 import { anchorLabel, isLockedDay } from './anchor.ts';
 import { addDays } from './dates.ts';
 import { carryToFork, cleanTripText } from './review.ts';
-import type { Booking, LatLng, Trip, TripAnchor } from './types.ts';
+import type { InsertedDay } from './extend.ts';
+import type { Booking, Day, LatLng, Trip, TripAnchor } from './types.ts';
 
 type StopT = Trip['days'][number]['stops'][number];
 
@@ -93,6 +94,8 @@ export type ForkOptions = {
   addStops?: AddedStop[];
   /** The original traveler's name, to credit their ratings and blurbs on the copy. */
   authorName?: string;
+  /** New days to add (a longer trip), each after a day of the original. See src/lib/extend.ts. */
+  insertDays?: InsertedDay[];
 };
 
 export type AddedStop = { dayId: string; stop: StopT; replaces?: string[] };
@@ -129,9 +132,21 @@ export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = 
   };
   const dropDays = new Set(opts.dropDayIds ?? []);
   const kept = copy.days.filter((d) => !dropDays.has(d.id));
-  const days = kept.length ? kept : copy.days;
-  // With days left out, the rest run on from the start date so the trip gets shorter.
-  const compact = days.length < copy.days.length;
+  const base = kept.length ? kept : copy.days;
+  // Added days go after their day of the original, or after the nearest earlier day that's kept.
+  const inserts = opts.insertDays ?? [];
+  const srcOrder = src.days.map((d) => d.id);
+  const hostOf = (id: string) => {
+    for (let i = srcOrder.indexOf(id); i >= 0; i--) if (base.some((d) => d.id === srcOrder[i])) return srcOrder[i];
+    return base[0]?.id;
+  };
+  const days: Day[] = [];
+  for (const d of base) {
+    days.push(d);
+    for (const x of inserts) if (hostOf(x.afterDayId) === d.id) days.push(structuredClone(x.day));
+  }
+  // With days left out or added, they all run on from the start date so the trip gets shorter or longer.
+  const compact = days.length !== copy.days.length || inserts.length > 0;
   if (compact && anchor) {
     // Keep the event on its date: the trip starts as many days before it as are kept before it.
     const at = days.findIndex((d) => d.date === anchor.date);
