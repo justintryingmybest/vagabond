@@ -44,6 +44,7 @@ export const germanyTrip: Trip = {
   event: { name: 'Oktoberfest', kind: 'festival', when: 'Late September to early October' },
   authorId: JUSTIN,
   members: [{ userId: JUSTIN, role: 'owner' }],
+  blurb: 'Almost all by train, with Munich as the base for the castles and Oktoberfest. Book castle tickets ahead.',
   days: [
     {
       id: 'de1',
@@ -78,7 +79,7 @@ export const germanyTrip: Trip = {
         }),
         stop({
           id: 'de2c',
-          review: { verdict: 'must' },
+          review: { stars: 5, verdict: 'must', note: 'Right outside the station, so it\'s an easy stop on the way.' },
           title: 'Coffee and Cologne Cathedral',
           kind: 'place',
           location: P.koelnDom,
@@ -137,6 +138,7 @@ export const germanyTrip: Trip = {
         }),
         stop({
           id: 'de6c',
+          review: { stars: 4, note: 'Catch the Glockenspiel if you can.' },
           title: 'Marienplatz and the New Town Hall',
           kind: 'place',
           location: P.marienplatz,
@@ -146,7 +148,7 @@ export const germanyTrip: Trip = {
         }),
         stop({
           id: 'de6d',
-          review: { verdict: 'skippable' },
+          review: { stars: 3, verdict: 'skippable', note: 'Classic and touristy. Fine to skip with Oktoberfest coming up.' },
           title: 'Dinner at the Hofbräuhaus',
           kind: 'food',
           location: P.hofbraeuhaus,
@@ -158,12 +160,13 @@ export const germanyTrip: Trip = {
     },
     {
       id: 'de7',
+      blurb: 'A long day. A tour or an early train makes it much easier.',
       date: '2024-10-02',
       title: 'Castles day trip',
       stops: [
         stop({
           id: 'de7a',
-          review: { verdict: 'skippable' },
+          review: { stars: 4, verdict: 'skippable', note: 'Beautiful gardens, but it\'s the one to drop if the day is tight.' },
           title: 'Linderhof Palace',
           kind: 'excursion',
           location: P.linderhof,
@@ -175,7 +178,7 @@ export const germanyTrip: Trip = {
         }),
         stop({
           id: 'de7b',
-          review: { verdict: 'must' },
+          review: { stars: 5, verdict: 'must', note: 'Book timed tickets ahead and walk up to Marienbrücke for the view.' },
           title: 'Neuschwanstein Castle',
           kind: 'place',
           location: P.neuschwanstein,
@@ -193,7 +196,7 @@ export const germanyTrip: Trip = {
         stop({ id: 'de8a', title: 'Heilig-Geist-Kirche', kind: 'place', location: P.heiligGeist, startTime: '10:00', tags: ['history'], photos: [photo('heilig-geist')] }),
         stop({
           id: 'de8b',
-          review: { verdict: 'must' },
+          review: { stars: 5, verdict: 'must', note: 'Get to the tents early, especially on a holiday weekend.' },
           title: 'Oktoberfest at the Theresienwiese',
           kind: 'place',
           location: P.wiesn,
@@ -229,7 +232,7 @@ export const germanyTrip: Trip = {
         stop({ id: 'de10a', title: 'Brunch with friends', kind: 'food', location: P.roemer, startTime: '11:00', tags: ['culinary'] }),
         stop({
           id: 'de10b',
-          review: { verdict: 'must' },
+          review: { stars: 5, verdict: 'must', note: 'Great atmosphere. Check the fixture date before you book.' },
           title: 'Eintracht Frankfurt vs Bayern München',
           kind: 'excursion',
           location: P.stadium,

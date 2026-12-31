@@ -94,6 +94,7 @@ export const croatiaTrip: Trip = {
   },
   authorId: AUTHOR,
   members: [{ userId: AUTHOR, role: 'owner' }],
+  blurb: 'A wedding in rural Serbia, then island time down the Dalmatian coast. Book the ferries and Plitvice a few days ahead in summer.',
   days: [
     {
       id: 'hr1',
@@ -208,7 +209,7 @@ export const croatiaTrip: Trip = {
       stops: [
         stop({
           id: 'hr5a',
-          review: { verdict: 'must' },
+          review: { stars: 5, verdict: 'must', note: 'Wander the alleys early, before the cruise crowds.' },
           title: 'Explore Diocletian’s Palace and the old town',
           kind: 'place',
           location: P.splitOldTown,
@@ -219,6 +220,7 @@ export const croatiaTrip: Trip = {
         }),
         stop({
           id: 'hr5b',
+          review: { stars: 4, note: 'Clear kayaks lit up after dark. A fun, easy evening.' },
           title: 'Evening kayaking with Split Kayaks',
           kind: 'excursion',
           location: P.splitOldTown,
@@ -232,12 +234,13 @@ export const croatiaTrip: Trip = {
     },
     {
       id: 'hr6',
+      blurb: 'A long day on the bus, but the lakes are worth it. Skip it if you have under a week.',
       date: '2026-09-02',
       title: 'Plitvice Lakes',
       stops: [
         stop({
           id: 'hr6a',
-          review: { verdict: 'must' },
+          review: { stars: 5, verdict: 'must', note: 'Wear good shoes. The boardwalks go on for hours.' },
           title: 'Plitvice Lakes day trip with Pomalo Tours',
           kind: 'excursion',
           location: P.plitvice,
@@ -274,7 +277,7 @@ export const croatiaTrip: Trip = {
         }),
         stop({
           id: 'hr7c',
-          review: { verdict: 'must' },
+          review: { stars: 5, verdict: 'must', note: 'Get up there a bit before sunset to find a spot.' },
           title: 'Sunset at the Fortress (Fortica)',
           kind: 'place',
           location: P.fortica,
@@ -299,7 +302,7 @@ export const croatiaTrip: Trip = {
       stops: [
         stop({
           id: 'hr8a',
-          review: { verdict: 'must' },
+          review: { stars: 5, verdict: 'must', note: 'The best day on the water. Bring a swimsuit and sunscreen.' },
           title: 'Speedboat island hopping',
           kind: 'excursion',
           location: P.hvarHarbour,
@@ -310,7 +313,7 @@ export const croatiaTrip: Trip = {
         }),
         stop({
           id: 'hr8b',
-          review: { verdict: 'skippable' },
+          review: { stars: 3, verdict: 'skippable', note: 'Fun for a drink, easy to skip if you\'re short on time.' },
           title: 'Hula Hula beach bar',
           kind: 'food',
           location: P.hulaHula,
@@ -351,7 +354,7 @@ export const croatiaTrip: Trip = {
       stops: [
         stop({
           id: 'hr10a',
-          review: { verdict: 'skippable' },
+          review: { stars: 4, verdict: 'skippable', note: 'Great view, but the cable car ride gets you most of it.' },
           title: 'Panorama Restaurant, top of the cable car',
           kind: 'food',
           location: P.srd,
@@ -370,6 +373,7 @@ export const croatiaTrip: Trip = {
         }),
         stop({
           id: 'hr10c',
+          review: { stars: 5, note: 'Quick and filling, perfect between sights.' },
           title: 'Holy Burek',
           kind: 'food',
           location: P.holyBurek,
@@ -390,12 +394,13 @@ export const croatiaTrip: Trip = {
     },
     {
       id: 'hr11',
+      blurb: 'Do the walls first thing, then spend the afternoon at the beach.',
       date: '2026-09-07',
       title: 'Walls and beach club',
       stops: [
         stop({
           id: 'hr11a',
-          review: { verdict: 'must' },
+          review: { stars: 5, verdict: 'must', note: 'Go right at opening. It gets hot fast up on the walls.' },
           title: 'Walk the city walls early',
           kind: 'place',
           location: P.pileGate,
@@ -406,7 +411,7 @@ export const croatiaTrip: Trip = {
         }),
         stop({
           id: 'hr11b',
-          review: { verdict: 'skippable' },
+          review: { stars: 3, verdict: 'skippable' },
           title: 'Beach club',
           kind: 'place',
           location: P.copacabana,
