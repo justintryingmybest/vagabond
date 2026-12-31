@@ -3,7 +3,7 @@
  * Pure, so the web image drawing and any later native version share them.
  */
 import { distanceKm } from './geo.ts';
-import { photoSrc } from './photos.ts';
+import { isPhotoRef } from './photos.ts';
 import { publicDoc } from './trip-ops.ts';
 import type { LatLng, Stop, Trip } from './types.ts';
 
@@ -199,7 +199,7 @@ function pickRecapPaths(trip: Trip, max: number): string[] {
   const onTrip: string[] = [];
   for (const d of trip.days)
     for (const s of d.stops)
-      for (const p of Array.isArray(s.photos) ? s.photos : []) if (photoSrc(p, '') && !onTrip.includes(p)) onTrip.push(p);
+      for (const p of Array.isArray(s.photos) ? s.photos : []) if (isPhotoRef(p) && !onTrip.includes(p)) onTrip.push(p);
   const picks = Array.isArray(trip.recap?.photos) ? trip.recap.photos : undefined;
   if (!picks) return onTrip.slice(0, max);
   const chosen = new Set(picks.filter((p) => onTrip.includes(p)));

@@ -26,9 +26,17 @@ test('tripPhotos lists photos in trip order and skips bad ones', () => {
     { id: 'd2', date: '2026-09-02', stops: [{ id: 'c', photos: ['/trips/x/3.jpg'] }] },
   ] as never;
   assert.deepEqual(tripPhotos({ days }, ''), [
-    { stopId: 'a', src: '/trips/x/1.jpg' },
-    { stopId: 'c', src: '/trips/x/3.jpg' },
+    { stopId: 'a', src: '/trips/x/1.jpg', ref: '/trips/x/1.jpg' },
+    { stopId: 'c', src: '/trips/x/3.jpg', ref: '/trips/x/3.jpg' },
   ]);
+});
+
+test('tripPhotos includes uploaded photos when given the bucket address', () => {
+  const base = 'https://abc.supabase.co/storage/v1/object/public/stop-photos/';
+  const ref = `upload/${'0b6f8a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b'}/${'9f8e7d6c-5b4a-4321-8fed-cba987654321'}.jpg`;
+  const days = [{ id: 'd1', date: '2026-09-01', stops: [{ id: 'a', photos: [ref] }] }] as never;
+  assert.deepEqual(tripPhotos({ days }, ''), []);
+  assert.equal(tripPhotos({ days }, '', base)[0].ref, ref);
 });
 
 const U1 = '0b6f8a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b';

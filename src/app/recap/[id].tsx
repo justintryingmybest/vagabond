@@ -14,6 +14,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { MAX_STORY_PHOTOS, recapSupported, renderRecap, saveImage, shareImage } from '@/lib/recap-image';
 import { MAX_VIDEO_PHOTOS, renderRouteVideo, shareVideo, videoSupported, type VideoResult } from '@/lib/recap-video';
 import { photoSrc, tripPhotos } from '@/lib/photos';
+import { photoUploadsBase } from '@/lib/supabase-config';
 import { PAGE_RECAP_PHOTOS, recapPhotoPaths } from '@/lib/recap';
 import type { Trip } from '@/lib/types';
 import { shareLink } from '@/lib/share';
@@ -68,7 +69,7 @@ export default function RecapScreen() {
   const tripId = trip?.id;
   useEffect(() => {
     if (!trip || !recapSupported) return;
-    const list = tripPhotos(trip, '').slice(0, MAX_VIDEO_PHOTOS);
+    const list = tripPhotos(trip, '', photoUploadsBase).slice(0, MAX_VIDEO_PHOTOS);
     if (!list.length) return;
     let cancelled = false;
     Promise.all(
@@ -308,7 +309,7 @@ export default function RecapScreen() {
 function PageRecapSettings({ trip, onChange }: { trip: Trip; onChange: (recap: NonNullable<Trip['recap']>) => void }) {
   const theme = useTheme();
   const settings = trip.recap ?? {};
-  const all = tripPhotos(trip, '').map((p) => p.src).filter((p, i, a) => a.indexOf(p) === i);
+  const all = tripPhotos(trip, '', photoUploadsBase).map((p) => p.ref).filter((p, i, a) => a.indexOf(p) === i);
   const chosen = new Set(recapPhotoPaths(trip));
   const toggle = (path: string) => {
     const next = new Set(chosen);
@@ -362,7 +363,7 @@ function PageRecapSettings({ trip, onChange }: { trip: Trip; onChange: (recap: N
                 </ThemedText>
                 <View style={styles.thumbs}>
                   {all.map((p) => {
-                    const src = photoSrc(p, '');
+                    const src = photoSrc(p, '', photoUploadsBase);
                     const on = chosen.has(p);
                     return src ? (
                       <Pressable

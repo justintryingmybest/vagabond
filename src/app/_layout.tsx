@@ -11,6 +11,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useColorScheme } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { HomeLink } from '@/components/home-link';
 import { Colors, FontFamily } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/data/auth';
 import { SocialProvider } from '@/data/social';
@@ -72,7 +73,13 @@ function Routes() {
   // Visitors who aren't signed in try the app with sample trips; sign-in is a page they open when they're ready.
   const signedIn = !!auth.session;
   return (
-    <Stack screenOptions={{ headerShadowVisible: false, headerTitleStyle: { fontFamily: FontFamily[700] } }}>
+    <Stack
+      screenOptions={({ navigation }) => ({
+        headerShadowVisible: false,
+        headerTitleStyle: { fontFamily: FontFamily[700] },
+        // Opened straight from a link, with nothing to go back to: show the logo, which leads into the app.
+        ...(navigation.canGoBack() ? {} : { headerLeft: () => <HomeLink /> }),
+      })}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="trip/[id]" options={{ title: 'Trip', headerBackTitle: 'Back' }} />
       <Stack.Screen name="place/[id]" options={{ title: 'Place', headerBackTitle: 'Back' }} />
@@ -86,6 +93,7 @@ function Routes() {
       <Stack.Screen name="t/[slug]" options={{ title: 'Trip', headerBackTitle: 'Back' }} />
       <Stack.Screen name="fork/[id]" options={{ title: 'Fork this trip', headerBackTitle: 'Back' }} />
       <Stack.Screen name="u/[handle]" options={{ title: 'Traveler', headerBackTitle: 'Back' }} />
+      <Stack.Screen name="import" options={{ title: 'Add a past trip', headerBackTitle: 'Back' }} />
     </Stack>
   );
 }

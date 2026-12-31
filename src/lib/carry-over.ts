@@ -294,6 +294,7 @@ function cleanTrip(v: unknown, me: string): Trip | undefined {
   if (anchor) trip.anchor = anchor;
   const event = cleanEvent(v.event);
   if (event) trip.event = event;
+  if (typeof v.editedAt === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]{5,15}Z$/.test(v.editedAt)) trip.editedAt = v.editedAt;
   return trip;
 }
 

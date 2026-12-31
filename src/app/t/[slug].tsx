@@ -7,21 +7,25 @@ import { ExternalLink } from '@/components/external-link';
 import { TripMap } from '@/components/map/trip-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { DayCostText, StopCostText, TripFitCard } from '@/components/price-ui';
 import { ReportTrip } from '@/components/report-trip';
 import { Blurb, TravelerReview } from '@/components/review-ui';
 import { TravelerRow } from '@/components/social-ui';
 import { TripCover } from '@/components/trip-card';
+import { TravelLine } from '@/components/travel-ui';
 import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { usePublicTrip } from '@/data/public-trip';
 import { useTrips } from '@/data/trip-store';
 import { photoSrc } from '@/lib/photos';
+import { dayCost, pricedLegs, stopPrice, travelCosts, tripFit } from '@/lib/prices';
 import { recapStats, routeStops, showsPageRecap } from '@/lib/recap';
 import { reviewCounts } from '@/lib/review';
 import { linkHost, safeUrl } from '@/lib/safe-url';
-import { siteUrl } from '@/lib/supabase-config';
-import type { Stop } from '@/lib/types';
+import { photoUploadsBase, siteUrl } from '@/lib/supabase-config';
+import { tripLegs } from '@/lib/travel';
+import type { Stop, Trip } from '@/lib/types';
 
 /** Site photos load from this site on the web, and from tripfork.app in the iOS app. */
 const photoSite = process.env.EXPO_OS === 'web' ? '' : siteUrl;
@@ -56,6 +60,9 @@ export default function PublicTripScreen() {
   const isMember = trip.members.some((m) => m.userId === store.currentUserId);
   const recap = showsPageRecap(trip);
   const rated = reviewCounts(trip);
+  const allLegs = tripLegs(trip);
+  const travel = travelCosts(trip, 'public', allLegs);
+  const legs = pricedLegs(trip, 'public', allLegs);
 
   return (
     <Screen inTabs={false} hero={<TripCover trip={trip} byline={`by @${author.handle}`} />}>
@@ -92,6 +99,8 @@ export default function PublicTripScreen() {
           : 'Forking copies the plan into your own trip, so you can change dates and stops, or make it shorter.'}
       </ThemedText>
 
+      <TripFitCard fit={tripFit(trip, 'public', travel)} />
+
       {trip.blurb || trip.origin?.blurb ? (
         <Card style={styles.notes}>
           {trip.origin?.blurb ? <Blurb text={trip.origin.blurb} by={trip.origin.authorName} origin /> : null}
@@ -114,12 +123,19 @@ export default function PublicTripScreen() {
       {trip.days.map((day, i) => (
         <View key={day.id}>
           <SectionTitle>{`Day ${i + 1}${day.title ? ` · ${day.title}` : ''}`}</SectionTitle>
+          <DayCostText total={dayCost(trip, i, 'public', [travel(i)])} />
           <Card>
             {day.originBlurb && trip.origin ? <Blurb text={day.originBlurb} by={trip.origin.authorName} origin /> : null}
             <Blurb text={day.blurb} by={author.name} />
-            {day.stops.map((s) => (
-              <PublicStop key={s.id} stop={s} by={author.name} originBy={trip.origin?.authorName} />
-            ))}
+            {day.stops.map((s) => {
+              const leg = legs[i]?.find((l) => l.toId === s.id);
+              return (
+                <View key={s.id}>
+                  {leg ? <TravelLine leg={leg} /> : null}
+                  <PublicStop trip={trip} stop={s} by={author.name} originBy={trip.origin?.authorName} />
+                </View>
+              );
+            })}
           </Card>
         </View>
       ))}
@@ -128,9 +144,9 @@ export default function PublicTripScreen() {
   );
 }
 
-function PublicStop({ stop: s, by, originBy }: { stop: Stop; by: string; originBy?: string }) {
+function PublicStop({ trip, stop: s, by, originBy }: { trip: Trip; stop: Stop; by: string; originBy?: string }) {
   const link = safeUrl(s.booking.url);
-  const photos = (s.photos ?? []).map((p) => photoSrc(p, photoSite)).filter((p): p is string => !!p);
+  const photos = (s.photos ?? []).map((p) => photoSrc(p, photoSite, photoUploadsBase)).filter((p): p is string => !!p);
   return (
     <View style={styles.stopBlock}>
       <View style={styles.stop}>
@@ -144,6 +160,7 @@ function PublicStop({ stop: s, by, originBy }: { stop: Stop; by: string; originB
               {s.notes}
             </ThemedText>
           ) : null}
+          <StopCostText price={stopPrice(trip, s, 'public')} paidBy={by} />
           <TravelerReview review={s.review} by={by} stopTitle={s.title} />
           {originBy ? <TravelerReview review={s.originReview} by={originBy} stopTitle={s.title} origin /> : null}
           {link ? (

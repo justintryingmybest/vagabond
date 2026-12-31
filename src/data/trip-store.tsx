@@ -24,9 +24,12 @@ import { loadCarried, returnCarried, saveCarried, takeCarried } from '@/lib/carr
 import { supabase } from '@/lib/supabase';
 import { siteUrl } from '@/lib/supabase-config';
 import * as ops from '@/lib/trip-ops';
+import { unpublished } from '@/lib/draft';
+import { setSharePaid, setStopCost, setSuitedFor } from '@/lib/prices';
 import { setDayBlurb, setReview, setTripBlurb } from '@/lib/review';
 import { cleanBio } from '@/lib/social';
-import type { Booking, RecapSettings, Stop, StopReview, Trip, User } from '@/lib/types';
+import { setTravelMode } from '@/lib/travel';
+import type { Booking, CostEstimate, RecapSettings, Stop, StopReview, TravelMode, Trip, TripAudience, User } from '@/lib/types';
 
 import { useAuth } from './auth';
 import { CURRENT_USER_ID, seedForkCounts, seedRecentForks, seedTrips, users as seedUsers } from './seed';
@@ -58,12 +61,22 @@ type TripStore = {
   updateBooking: (tripId: string, stopId: string, patch: Partial<Booking>) => void;
   /** Rate a stop for the trip (stars, must do or skippable, short note). Undefined clears it. */
   setReview: (tripId: string, stopId: string, review: StopReview | undefined) => void;
+  /** How the travelers get to a stop from the one before. Undefined goes back to TripFork's guess. */
+  setTravelMode: (tripId: string, stopId: string, mode: TravelMode | undefined) => void;
   /** A blurb about a day, for people who fork the trip. Empty clears it. */
   setDayBlurb: (tripId: string, dayId: string, text: string) => void;
   /** A blurb about the whole trip. Empty clears it. */
   setTripBlurb: (tripId: string, text: string) => void;
+  /** A stop's estimated cost. Undefined clears it. */
+  setStopCost: (tripId: string, stopId: string, cost: CostEstimate | undefined) => void;
+  /** Who the trip suited. */
+  setSuitedFor: (tripId: string, list: TripAudience[]) => void;
+  /** Author only: show what each traveler paid on the public page. */
+  setSharePaid: (tripId: string, on: boolean) => void;
   castVote: (tripId: string, voteId: string, optionId: string) => void;
   publish: (tripId: string) => void;
+  /** Take a published trip down and make it a draft again (author only). Its link stops working. */
+  unpublish: (tripId: string) => void;
   /** The author's choices for the recap on the trip's public page. */
   setRecap: (tripId: string, recap: RecapSettings) => void;
   /**
@@ -129,6 +142,9 @@ const seedName = (id: string) => seedUsers.find((u) => u.id === id)?.name;
 
 const seedIds = new Set(seedTrips.map((t) => t.id));
 
+/** One of the built-in trips a visitor can try things on. Changes to it aren't kept. */
+export const isSampleTrip = (id: string) => seedIds.has(id);
+
 function DemoStore({ children }: { children: ReactNode }) {
   // The visitor's own trips from an earlier visit, then the samples.
   const [trips, setTrips] = useState<Trip[]>(() => [...loadCarried(), ...seedTrips]);
@@ -148,7 +164,7 @@ function DemoStore({ children }: { children: ReactNode }) {
   const me = CURRENT_USER_ID;
 
   const editTrip = useCallback((tripId: string, fn: (t: Trip) => Trip) => {
-    setTrips((all) => all.map((t) => (t.id === tripId ? fn(t) : t)));
+    setTrips((all) => all.map((t) => (t.id === tripId ? { ...fn(t), editedAt: now() } : t)));
   }, []);
 
   const value = useMemo<TripStore>(
@@ -171,15 +187,20 @@ function DemoStore({ children }: { children: ReactNode }) {
       toggleSkip: (tripId, stopId) => editTrip(tripId, (t) => ops.toggleSkip(t, stopId, me)),
       updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
       setReview: (tripId, stopId, review) => editTrip(tripId, (t) => setReview(t, stopId, review)),
+      setTravelMode: (tripId, stopId, mode) => editTrip(tripId, (t) => setTravelMode(t, stopId, mode)),
       setDayBlurb: (tripId, dayId, text) => editTrip(tripId, (t) => setDayBlurb(t, dayId, text)),
       setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),
+      setStopCost: (tripId, stopId, cost) => editTrip(tripId, (t) => setStopCost(t, stopId, cost)),
+      setSuitedFor: (tripId, list) => editTrip(tripId, (t) => setSuitedFor(t, list)),
+      setSharePaid: (tripId, on) => editTrip(tripId, (t) => setSharePaid(t, on, me)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, me)),
       publish: (tripId) => editTrip(tripId, published),
+      unpublish: (tripId) => editTrip(tripId, unpublished),
       setRecap: (tripId, recap) => editTrip(tripId, (t) => ({ ...t, recap })),
       fork: (from, opts) => {
         const src = typeof from === 'string' ? trips.find((t) => t.id === from) : from;
         if (!src) return undefined;
-        const copy = ops.forkTrip(src, ops.uuid(), me, opts);
+        const copy = { ...ops.forkTrip(src, ops.uuid(), me, opts), editedAt: now() };
         setTrips((all) => [copy, ...all]);
         setForkCounts((c) => ({ ...c, [src.id]: (c[src.id] ?? 0) + 1 }));
         setRecentForks((c) => ({ ...c, [src.id]: (c[src.id] ?? 0) + 1 }));
@@ -187,7 +208,7 @@ function DemoStore({ children }: { children: ReactNode }) {
       },
       addTrip: (input) => {
         const id = ops.uuid();
-        setTrips((all) => [{ ...input, id, authorId: me, members: [{ userId: me, role: 'owner' }] }, ...all]);
+        setTrips((all) => [{ ...input, id, authorId: me, members: [{ userId: me, role: 'owner' }], editedAt: now() }, ...all]);
         return id;
       },
       addStop: (tripId, dayId, stop) => editTrip(tripId, (t) => ops.addStop(t, dayId, stop)),
@@ -226,7 +247,7 @@ const toUser = (p: ProfileRow): User => ({
 });
 
 const TRIP_SELECT =
-  'id, author_id, visibility, published_at, slug, forked_from_id, doc, version, trip_members(user_id, role), trip_private(doc)';
+  'id, author_id, visibility, published_at, slug, forked_from_id, doc, version, updated_at, trip_members(user_id, role), trip_private(doc)';
 
 function CloudStore({ userId, email, children }: { userId: string; email?: string; children: ReactNode }) {
   const db = supabase!;
@@ -323,7 +344,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
   const editTrip = useCallback(
     (tripId: string, fn: (t: Trip) => Trip) => {
       if (featured.some((f) => f.id === tripId)) return; // built-in examples are read-only
-      setTrips((all) => all.map((t) => (t.id === tripId ? fn(t) : t)));
+      setTrips((all) => all.map((t) => (t.id === tripId ? { ...fn(t), editedAt: now() } : t)));
       enqueue(tripId, async () => {
         for (let attempt = 0; attempt < 4; attempt++) {
           const base = server.current.get(tripId);
@@ -383,7 +404,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
 
   const insertTrip = useCallback(
     (trip: Trip) => {
-      setTrips((all) => [trip, ...all]);
+      setTrips((all) => [{ ...trip, editedAt: now() }, ...all]);
       enqueue(trip.id, async () => {
         const error = await saveNew(trip);
         if (error) {
@@ -475,10 +496,15 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       toggleSkip: (tripId, stopId) => editTrip(tripId, (t) => ops.toggleSkip(t, stopId, userId)),
       updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
       setReview: (tripId, stopId, review) => editTrip(tripId, (t) => setReview(t, stopId, review)),
+      setTravelMode: (tripId, stopId, mode) => editTrip(tripId, (t) => setTravelMode(t, stopId, mode)),
       setDayBlurb: (tripId, dayId, text) => editTrip(tripId, (t) => setDayBlurb(t, dayId, text)),
       setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),
+      setStopCost: (tripId, stopId, cost) => editTrip(tripId, (t) => setStopCost(t, stopId, cost)),
+      setSuitedFor: (tripId, list) => editTrip(tripId, (t) => setSuitedFor(t, list)),
+      setSharePaid: (tripId, on) => editTrip(tripId, (t) => setSharePaid(t, on, userId)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, userId)),
       publish: (tripId) => editTrip(tripId, published),
+      unpublish: (tripId) => editTrip(tripId, unpublished),
       setRecap: (tripId, recap) => editTrip(tripId, (t) => ({ ...t, recap })),
       fork: (from, opts) => {
         const src = typeof from === 'string' ? allTrips.find((t) => t.id === from) : from;
@@ -529,3 +555,4 @@ function sumCounts(a: Record<string, number>, b: Record<string, number>) {
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
+const now = () => new Date().toISOString();

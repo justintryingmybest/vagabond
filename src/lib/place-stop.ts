@@ -24,6 +24,8 @@ export function stopFromPlace(p: PlaceDetails): Stop {
     tags: p.tags,
     skippedBy: [],
     placeId: p.id,
+    // A tour's listed price is a public estimate, so people who fork know roughly what it costs.
+    ...(p.priceCents && p.currency ? { cost: { lowCents: p.priceCents, currency: p.currency, per: 'person' as const } } : {}),
     booking: p.bookingUrl
       ? { status: 'to_book', url: p.bookingUrl, provider: p.provider, priceCents: p.priceCents, currency: p.currency }
       : { status: 'not_needed' },

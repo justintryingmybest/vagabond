@@ -4,34 +4,40 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AnchorCard } from '@/components/anchor-ui';
+import { BackToDrafts, DraftStatus, PublishCard } from '@/components/draft-ui';
 import { TripMap } from '@/components/map/trip-map';
 import { AuthorName, TravelerRow } from '@/components/social-ui';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { CostEditor, DayCostText, StopCostText, TripFitCard } from '@/components/price-ui';
 import { ReportTrip } from '@/components/report-trip';
 import { Blurb, BlurbEditor, ReviewEditor, TravelerReview, type PhotoMode } from '@/components/review-ui';
 import { TripCover } from '@/components/trip-card';
+import { TravelLine, DayTravelSummary } from '@/components/travel-ui';
 import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAccountGate } from '@/data/account-gate';
 import { useAuth } from '@/data/auth';
-import { tripLink, useTrips } from '@/data/trip-store';
+import { isSampleTrip, tripLink, useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { useDailyWeather } from '@/hooks/use-weather';
 import { skyLabel, toF, type DailyWeather } from '@/integrations/weather';
 import { canUploadPhotos } from '@/lib/photo-upload';
 import { balances, expensesFromBookings, formatMoney, settleUp } from '@/lib/costs';
 import { centroid } from '@/lib/geo';
+import { dayCost, pricedLegs, stopPrice, travelCosts, tripCurrency, tripFit, type PriceView } from '@/lib/prices';
 import { showsPageRecap } from '@/lib/recap';
 import { REVIEW_NOTE_MAX, TRIP_BLURB_MAX } from '@/lib/review';
 import type { Stop, Trip } from '@/lib/types';
 import { linkHost, safeUrl } from '@/lib/safe-url';
 import { shareLink } from '@/lib/share';
+import { dayTravel, tripLegs } from '@/lib/travel';
 import { weatherTips } from '@/lib/weather-advice';
 
 export default function TripScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `note`: a one-off message from the screen that made the trip, e.g. photos an import couldn't save.
+  const { id, note } = useLocalSearchParams<{ id: string; note?: string }>();
   const store = useTrips();
   const auth = useAuth();
   const needAccount = useAccountGate();
@@ -63,6 +69,10 @@ export default function TripScreen() {
   const source = trip.forkedFromId ? store.getTrip(trip.forkedFromId) : undefined;
   const recap = showsPageRecap(trip);
   const authorHandle = store.users.find((u) => u.id === trip.authorId)?.handle ?? 'traveler';
+  const sample = !store.cloud && isSampleTrip(trip.id);
+  const publish = () => {
+    if (!needAccount('publish')) store.publish(trip.id);
+  };
 
   return (
     <Screen inTabs={false} visitorBanner hero={<TripCover trip={trip} />}>
@@ -76,6 +86,19 @@ export default function TripScreen() {
       ) : null}
 
       {trip.publishedAt && !isMember ? <TravelerRow trip={trip} /> : null}
+      {note ? (
+        <ThemedText type="small" themeColor="warning" style={styles.gapTop}>
+          {note.slice(0, 200)}
+        </ThemedText>
+      ) : null}
+      {isMember && !trip.publishedAt ? (
+        <DraftStatus
+          trip={trip}
+          cloud={store.cloud}
+          sample={sample}
+          onSignUp={auth.cloudAvailable ? () => router.push({ pathname: '/sign-in', params: { mode: 'signUp' } }) : undefined}
+        />
+      ) : null}
 
       {recap ? <TripRecap trip={trip} handle={authorHandle} role={isOwner ? 'owner' : isMember ? 'member' : 'visitor'} /> : null}
 
@@ -85,15 +108,6 @@ export default function TripScreen() {
             label="Fork this trip"
             onPress={() => {
               router.push({ pathname: '/fork/[id]', params: { id: trip.slug ?? trip.id } });
-            }}
-          />
-        ) : null}
-        {isOwner && !trip.publishedAt ? (
-          <Button
-            variant="secondary"
-            label="Publish trip"
-            onPress={() => {
-              if (!needAccount('publish')) store.publish(trip.id);
             }}
           />
         ) : null}
@@ -166,6 +180,13 @@ export default function TripScreen() {
 
       <TripNotes trip={trip} canEdit={canEdit} />
 
+      <TripFitCard
+        title={isMember ? 'Cost and pace' : 'Is this trip for me?'}
+        fit={tripFit(trip, isMember ? 'member' : 'public', travelCosts(trip, isMember ? 'member' : 'public', tripLegs(trip, isMember ? store.currentUserId : undefined)))}
+        onEditSuited={canEdit ? (list) => store.setSuitedFor(trip.id, list) : undefined}
+        footer={isOwner ? <SharePaid trip={trip} /> : null}
+      />
+
       <AnchorCard trip={trip} me={store.currentUserId} showWarnings={isMember} />
 
       <Itinerary trip={trip} interactive={isMember} canRate={canEdit} />
@@ -173,6 +194,15 @@ export default function TripScreen() {
       {trip.votes.length > 0 ? <Votes trip={trip} interactive={isMember} /> : null}
       {isMember && trip.members.length > 1 ? <Costs trip={trip} /> : null}
       {trip.visibility === 'public' && !isMember ? <ReportTrip tripId={trip.id} /> : null}
+
+      {/* Publishing is the last step, once the trip is done, so it sits at the end. */}
+      {isOwner && !trip.publishedAt && !sample ? (
+        <>
+          <SectionTitle>Publish</SectionTitle>
+          <PublishCard trip={trip} onPublish={publish} />
+        </>
+      ) : null}
+      {isOwner && trip.publishedAt && !sample ? <BackToDrafts onConfirm={() => store.unpublish(trip.id)} /> : null}
     </Screen>
   );
 }
@@ -186,6 +216,11 @@ function Itinerary({ trip, interactive, canRate }: { trip: Trip; interactive: bo
     trip.days.map((d) => d.date),
   );
   const tips = weather ? weatherTips(trip.days, weather) : [];
+  const view: PriceView = interactive ? 'member' : 'public';
+  // Getting between stops, around the stops the viewer is skipping.
+  const allLegs = tripLegs(trip, interactive ? me : undefined);
+  const travel = travelCosts(trip, view, allLegs);
+  const legs = pricedLegs(trip, view, allLegs);
   const dayName = (id: string) => {
     const i = trip.days.findIndex((d) => d.id === id);
     return `Day ${i + 1}`;
@@ -223,6 +258,7 @@ function Itinerary({ trip, interactive, canRate }: { trip: Trip; interactive: bo
           <SectionTitle action={<WeatherChip w={weather?.find((w) => w.date === day.date)} />}>
             Day {i + 1} · {day.title ?? day.date}
           </SectionTitle>
+          <DayCostText total={dayCost(trip, i, view, [travel(i)])} />
           <DayNotes trip={trip} dayId={day.id} canEdit={canRate} />
           <TripMap
             height={180}
@@ -235,10 +271,22 @@ function Itinerary({ trip, interactive, canRate }: { trip: Trip; interactive: bo
               muted: s.skippedBy.includes(me),
             }))}
           />
+          <DayTravelSummary travel={dayTravel(legs[i] ?? [], trip.members.length)} />
           <View style={styles.stops}>
-            {day.stops.map((s, n) => (
-              <StopRow key={s.id} trip={trip} stop={s} index={n + 1} interactive={interactive} canRate={canRate} />
-            ))}
+            {day.stops.map((s, n) => {
+              const leg = legs[i]?.find((l) => l.toId === s.id);
+              return (
+                <View key={s.id} style={styles.stopWithLeg}>
+                  {leg ? (
+                    <TravelLine
+                      leg={leg}
+                      onPick={canRate ? (mode) => store.setTravelMode(trip.id, s.id, mode) : undefined}
+                    />
+                  ) : null}
+                  <StopRow trip={trip} stop={s} index={n + 1} interactive={interactive} canRate={canRate} />
+                </View>
+              );
+            })}
           </View>
         </View>
       ))}
@@ -281,6 +329,7 @@ function StopRow({
   const needAccount = useAccountGate();
   const theme = useTheme();
   const [rating, setRating] = useState(false);
+  const [pricing, setPricing] = useState(false);
   // Photos of what was ordered: on food stops, for signed-in travelers.
   // Visitors are offered an account; builds without accounts don't offer it.
   const photoMode: PhotoMode =
@@ -319,6 +368,23 @@ function StopRow({
 
       {stop.notes ? <ThemedText type="small">{stop.notes}</ThemedText> : null}
 
+      {pricing ? (
+        <CostEditor
+          value={stop.cost}
+          currency={tripCurrency(trip)}
+          onCancel={() => setPricing(false)}
+          onSave={(c) => {
+            store.setStopCost(trip.id, stop.id, c);
+            setPricing(false);
+          }}
+        />
+      ) : (
+        <StopCostText
+          price={stopPrice(trip, stop, interactive ? 'member' : 'public')}
+          paidBy={interactive ? undefined : store.userName(trip.authorId)}
+        />
+      )}
+
       {rating ? (
         <ReviewEditor
           value={stop.review}
@@ -344,7 +410,7 @@ function StopRow({
           <Pill
             tone="success"
             label={`Booked${b.confirmationCode ? ` · ${b.confirmationCode}` : ''}${
-              b.priceCents ? ` · ${formatMoney(b.priceCents)}` : ''
+              b.priceCents ? ` · ${formatMoney(b.priceCents, b.currency)}` : ''
             }`}
           />
         ) : null}
@@ -371,6 +437,9 @@ function StopRow({
             label={skipping ? "I'm going" : "I'll skip this"}
             onPress={() => store.toggleSkip(trip.id, stop.id)}
           />
+          {canRate && !pricing ? (
+            <TextAction label={stop.cost ? 'Edit estimate' : 'Add cost estimate'} onPress={() => setPricing(true)} />
+          ) : null}
           {canRate && !rating ? (
             <TextAction
               label={stop.review ? 'Edit rating' : photoMode !== 'off' ? 'Rate & add photos' : 'Rate'}
@@ -380,6 +449,26 @@ function StopRow({
         </View>
       ) : null}
     </Card>
+  );
+}
+
+/** The author's choice to show what each traveler paid on the public page. Off by default. */
+function SharePaid({ trip }: { trip: Trip }) {
+  const store = useTrips();
+  const anyPaid = trip.days.some((d) => d.stops.some((s) => s.booking.status === 'booked' && s.booking.priceCents));
+  if (!anyPaid) return null;
+  return (
+    <View style={styles.stop}>
+      <ThemedText type="small" themeColor="textSecondary">
+        {trip.sharePaid
+          ? 'What each of you paid shows on the public page, so people who fork know the real cost. Booking codes stay private.'
+          : 'What you paid is private. People outside the trip see only estimates.'}
+      </ThemedText>
+      <TextAction
+        label={trip.sharePaid ? 'Hide what we paid' : 'Show what we paid on the public page'}
+        onPress={() => store.setSharePaid(trip.id, !trip.sharePaid)}
+      />
+    </View>
   );
 }
 
@@ -521,6 +610,7 @@ const styles = StyleSheet.create({
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   stops: { gap: Spacing.two, marginTop: Spacing.two },
   stop: { gap: Spacing.two },
+  stopWithLeg: { gap: Spacing.two },
   dim: { opacity: 0.55 },
   dayNotes: { marginBottom: Spacing.two },
   stopHead: { flexDirection: 'row', gap: 12, alignItems: 'center' },
