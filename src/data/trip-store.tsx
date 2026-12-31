@@ -25,6 +25,7 @@ import { supabase } from '@/lib/supabase';
 import { siteUrl } from '@/lib/supabase-config';
 import * as ops from '@/lib/trip-ops';
 import { unpublished } from '@/lib/draft';
+import { pieceForkOptions, pieceTitle, setForkNote, takeInto, type PiecePick, type PieceTarget } from '@/lib/pieces';
 import { setSharePaid, setStopCost, setSuitedFor } from '@/lib/prices';
 import { setDayBlurb, setReview, setTripBlurb } from '@/lib/review';
 import { cleanBio } from '@/lib/social';
@@ -85,6 +86,14 @@ type TripStore = {
    * aren't in this list.
    */
   fork: (src: Trip | string, opts?: ops.ForkOptions) => string | undefined;
+  /**
+   * Take one stop, or whole days, of someone's published trip, credited to
+   * them: into a new trip of yours (a fork of just those pieces), or into one
+   * of your trips. Returns the trip's id.
+   */
+  takePieces: (src: Trip, authorName: string, pick: PiecePick, into: TakeInto) => string | undefined;
+  /** On a fork: a note to the original traveler, shown under their trip once yours is published. Empty clears it. */
+  setForkNote: (tripId: string, text: string) => void;
   /** Add a new trip (e.g. from a proposal) owned by the current user. */
   addTrip: (trip: Omit<Trip, 'id' | 'authorId' | 'members'>) => string;
   /** Add a stop to the end of a day. */
@@ -101,7 +110,31 @@ type TripStore = {
   joinTrip: (code: string) => Promise<string>;
 };
 
+/** Where taken pieces go: a new trip, or one of yours. */
+export type TakeInto = { newTrip: { title?: string; startDate?: string } } | { tripId: string; target: PieceTarget };
+
 const Ctx = createContext<TripStore | null>(null);
+
+/** Adds takePieces, built on the store's own fork and edit, so both stores take pieces the same way. */
+function withPieces(v: Omit<TripStore, 'takePieces'>, edit: (tripId: string, fn: (t: Trip) => Trip) => void): TripStore {
+  return {
+    ...v,
+    takePieces: (src, authorName, pick, into) => {
+      if ('newTrip' in into) {
+        return v.fork(src, {
+          ...pieceForkOptions(src, pick),
+          authorName,
+          title: into.newTrip.title?.trim() || pieceTitle(src, pick),
+          ...(into.newTrip.startDate ? { startDate: into.newTrip.startDate } : {}),
+        });
+      }
+      // Made once, so a save that's re-applied to a fresher copy gives the same ids.
+      const idBase = `p-${ops.uuid().slice(0, 13)}`;
+      edit(into.tripId, (t) => takeInto(t, src, authorName, pick, into.target, idBase));
+      return into.tripId;
+    },
+  };
+}
 
 export function TripStoreProvider({ children }: { children: ReactNode }) {
   const auth = useAuth();
@@ -168,7 +201,7 @@ function DemoStore({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<TripStore>(
-    () => ({
+    () => withPieces({
       cloud: false,
       loading: false,
       syncError: null,
@@ -190,6 +223,7 @@ function DemoStore({ children }: { children: ReactNode }) {
       setTravelMode: (tripId, stopId, mode) => editTrip(tripId, (t) => setTravelMode(t, stopId, mode)),
       setDayBlurb: (tripId, dayId, text) => editTrip(tripId, (t) => setDayBlurb(t, dayId, text)),
       setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),
+      setForkNote: (tripId, text) => editTrip(tripId, (t) => setForkNote(t, text)),
       setStopCost: (tripId, stopId, cost) => editTrip(tripId, (t) => setStopCost(t, stopId, cost)),
       setSuitedFor: (tripId, list) => editTrip(tripId, (t) => setSuitedFor(t, list)),
       setSharePaid: (tripId, on) => editTrip(tripId, (t) => setSharePaid(t, on, me)),
@@ -221,7 +255,7 @@ function DemoStore({ children }: { children: ReactNode }) {
       joinTrip: async () => {
         throw new Error('Sign in to join a friend’s trip.');
       },
-    }),
+    }, editTrip),
     [trips, own, forkCounts, recentForks, users, me, editTrip],
   );
 
@@ -462,7 +496,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
   );
 
   const value = useMemo<TripStore>(
-    () => ({
+    () => withPieces({
       cloud: true,
       loading,
       syncError,
@@ -499,6 +533,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       setTravelMode: (tripId, stopId, mode) => editTrip(tripId, (t) => setTravelMode(t, stopId, mode)),
       setDayBlurb: (tripId, dayId, text) => editTrip(tripId, (t) => setDayBlurb(t, dayId, text)),
       setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),
+      setForkNote: (tripId, text) => editTrip(tripId, (t) => setForkNote(t, text)),
       setStopCost: (tripId, stopId, cost) => editTrip(tripId, (t) => setStopCost(t, stopId, cost)),
       setSuitedFor: (tripId, list) => editTrip(tripId, (t) => setSuitedFor(t, list)),
       setSharePaid: (tripId, on) => editTrip(tripId, (t) => setSharePaid(t, on, userId)),
@@ -541,7 +576,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
         await load();
         return data as string;
       },
-    }),
+    }, editTrip),
     [loading, syncError, notice, userId, me, profiles, enqueue, db, allTrips, stats, editTrip, insertTrip, load],
   );
 

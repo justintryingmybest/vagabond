@@ -11,6 +11,7 @@ import { DayCostText, StopCostText, TripFitCard } from '@/components/price-ui';
 import { ReportTrip } from '@/components/report-trip';
 import { Blurb, TravelerReview } from '@/components/review-ui';
 import { TravelerRow } from '@/components/social-ui';
+import { ForkTree, MixedFromLine, PieceCreditLine, TakeLink } from '@/components/pieces-ui';
 import { TripCover } from '@/components/trip-card';
 import { TravelLine } from '@/components/travel-ui';
 import { TripRecap } from '@/components/trip-recap';
@@ -19,6 +20,7 @@ import { Radius, Spacing } from '@/constants/theme';
 import { usePublicTrip } from '@/data/public-trip';
 import { useTrips } from '@/data/trip-store';
 import { photoSrc } from '@/lib/photos';
+import { canTakeStop } from '@/lib/pieces';
 import { dayCost, pricedLegs, stopPrice, travelCosts, tripFit } from '@/lib/prices';
 import { recapStats, routeStops, showsPageRecap } from '@/lib/recap';
 import { reviewCounts } from '@/lib/review';
@@ -69,6 +71,7 @@ export default function PublicTripScreen() {
       <Stack.Screen options={{ title: trip.destination }} />
 
       {isOwner ? null : <TravelerRow trip={trip} author={author} />}
+      <MixedFromLine trip={trip} />
 
       <View style={styles.pills}>
         <Pill tone="tint" label={forks === 0 ? 'New, fork it first' : forks === 1 ? 'Forked once' : `Forked ${forks} times`} />
@@ -84,6 +87,9 @@ export default function PublicTripScreen() {
         {/* With a recap, its own prompt holds the fork button. */}
         {!recap || isMember ? (
           <Button label="Fork this trip" onPress={() => router.push({ pathname: '/fork/[id]', params: { id: slug } })} />
+        ) : null}
+        {!isMember ? (
+          <Button variant="secondary" label="Take some days" onPress={() => router.push({ pathname: '/take/[id]', params: { id: slug } })} />
         ) : null}
         {isOwner && !recap ? (
           <Button
@@ -125,20 +131,25 @@ export default function PublicTripScreen() {
           <SectionTitle>{`Day ${i + 1}${day.title ? ` · ${day.title}` : ''}`}</SectionTitle>
           <DayCostText total={dayCost(trip, i, 'public', [travel(i)])} />
           <Card>
-            {day.originBlurb && trip.origin ? <Blurb text={day.originBlurb} by={trip.origin.authorName} origin /> : null}
+            {day.from ? <PieceCreditLine from={day.from} what="Day from" /> : null}
+            {day.originBlurb && (day.from || trip.origin) ? <Blurb text={day.originBlurb} by={day.from?.authorName ?? trip.origin!.authorName} origin /> : null}
             <Blurb text={day.blurb} by={author.name} />
             {day.stops.map((s) => {
               const leg = legs[i]?.find((l) => l.toId === s.id);
               return (
                 <View key={s.id}>
                   {leg ? <TravelLine leg={leg} /> : null}
-                  <PublicStop trip={trip} stop={s} by={author.name} originBy={trip.origin?.authorName} />
+                  <PublicStop trip={trip} stop={s} by={author.name} originBy={s.from?.authorName ?? trip.origin?.authorName} />
+                  {s.from && s.from.tripId !== day.from?.tripId ? <View style={styles.indent}><PieceCreditLine from={s.from} /></View> : null}
+                  {!isMember && canTakeStop(s) ? <View style={styles.indent}><TakeLink trip={trip} stopId={s.id} /></View> : null}
                 </View>
               );
             })}
+            {!isMember && day.stops.some(canTakeStop) ? <View style={styles.dayTake}><TakeLink trip={trip} dayId={day.id} /></View> : null}
           </Card>
         </View>
       ))}
+      <ForkTree trip={trip} forks={forks} authorName={author.name} />
       {!isOwner && !isMember ? <ReportTrip tripId={trip.id} /> : null}
     </Screen>
   );
@@ -194,5 +205,7 @@ const styles = StyleSheet.create({
   map: { marginTop: Spacing.three, borderRadius: Radius.lg, overflow: 'hidden' },
   stop: { flexDirection: 'row', gap: Spacing.two },
   time: { width: 52 },
+  indent: { paddingLeft: 60 },
+  dayTake: { marginTop: Spacing.two },
   flex: { flex: 1 },
 });
