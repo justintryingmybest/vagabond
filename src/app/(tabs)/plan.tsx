@@ -144,7 +144,8 @@ export default function PlanScreen() {
     setWelcomeBack(false);
     setPicked(d);
     setQuery('');
-    setFocus({ key: `${d?.id ?? 'all'}-${Date.now()}`, points: d ? d.view : startPins.map((p) => p.location) });
+    // A new key each time, so picking the same place again still moves the map.
+    setFocus((f) => ({ key: String(Number(f?.key ?? 0) + 1), points: d ? d.view : startPins.map((p) => p.location) }));
   }
 
   const drawing = draft !== null;
