@@ -139,6 +139,8 @@ export function forkTrip(planned: Trip, id: string, me: string, opts: ForkOption
     // Who it suited and whether to show prices are the author's calls about their own trip.
     suitedFor: undefined,
     sharePaid: undefined,
+    // Their note to the trip they forked is theirs to send, not the copy's.
+    forkNote: undefined,
     authorId: me,
     members: [{ userId: me, role: 'owner' }],
     votes: [],

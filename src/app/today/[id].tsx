@@ -73,17 +73,25 @@ export default function TodayScreen() {
   // Keep the phone's copy up to date while online.
   useEffect(() => {
     if (!live || !online || !loadOffline(me, id, today)) return;
-    saveOffline(me, live, today);
-    setOffline(loadOffline(me, id, today));
+    // A short wait, so a burst of edits is written to the phone once.
+    const timer = setTimeout(() => {
+      saveOffline(me, live, today);
+      setOffline(loadOffline(me, id, today));
+    }, 400);
+    return () => clearTimeout(timer);
   }, [live, online, me, id, today]);
 
   // Send marks made without signal once there's a connection and the trip has loaded.
   useEffect(() => {
     if (!online || !live || !pending.length) return;
-    for (const p of pending) store.setOutcome(live.id, p.stopId, p.outcome);
-    clearPending(me, id, today);
-    setPending([]);
-    setMessage(`${pending.length === 1 ? 'One mark' : `${pending.length} marks`} made offline ${pending.length === 1 ? 'was' : 'were'} saved.`);
+    // Wait a moment after coming back online, so the connection has settled.
+    const timer = setTimeout(() => {
+      for (const p of pending) store.setOutcome(live.id, p.stopId, p.outcome);
+      clearPending(me, id, today);
+      setPending([]);
+      setMessage(`${pending.length === 1 ? 'One mark' : `${pending.length} marks`} made offline ${pending.length === 1 ? 'was' : 'were'} saved.`);
+    }, 1000);
+    return () => clearTimeout(timer);
   }, [online, live, pending, store, me, id, today]);
 
   const base = live ?? offline?.trip;

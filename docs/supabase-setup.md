@@ -61,6 +61,26 @@ delete from trip_reports where trip_id = '<trip id>';
 
 To take one down for good, delete the row in `trips`.
 
+**Reported questions.** People can ask travelers questions on published trips (migration 0011). Reports go in `question_reports`; a question with 3 reports gets a `hidden_at` date in `trip_questions` and disappears for everyone. To bring one back, or remove it for good:
+
+```sql
+update trip_questions set hidden_at = null where id = '<question id>';
+delete from question_reports where question_id = '<question id>';
+-- or, to remove it:
+delete from trip_questions where id = '<question id>';
+```
+
+**Questions on example trips.** The built-in example trips (`t-croatia-justin`, `t-germany-justin`, `t-california-justin`) aren't stored in the database, so they take questions only once you link each one to the account that answers for it. Find your account's id in **Authentication > Users**, then run:
+
+```sql
+insert into example_trip_owners (trip_id, user_id) values
+  ('t-croatia-justin', '<your user id>'),
+  ('t-germany-justin', '<your user id>'),
+  ('t-california-justin', '<your user id>');
+```
+
+Deleting a row there removes that trip's questions too. The other sample trips (made-up travelers) never take questions.
+
 Can wait: optional two-step sign-in (TOTP), and leaked-password checks (a paid Supabase feature).
 
 ## 4. Connect the app

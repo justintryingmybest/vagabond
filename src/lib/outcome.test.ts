@@ -23,6 +23,9 @@ import {
   saveOffline,
   withPending,
 } from './offline-trip.ts';
+import { canTakeStop, forkChanges, takeInto } from './pieces.ts';
+import { stopPrice, tripFit } from './prices.ts';
+import { mapDays } from './trip-map.ts';
 import { routeStops } from './recap.ts';
 import { forkTrip, fromRow, publicDoc, type TripRow } from './trip-ops.ts';
 import type { Stop, Trip } from './types.ts';
@@ -248,4 +251,46 @@ test('clearOffline removes every account’s copies and nothing else', () => {
   clearOffline();
   assert.equal(offlineOwner(), undefined);
   assert.deepEqual([...store.map.keys()], ['tripfork.visitor-trips.v1']);
+});
+
+// With pieces, fork trees, totals and the trip map --------------------------------
+
+
+test('pieces taken from a trip follow what really happened', () => {
+  const src = marked();
+  const dest: Trip = { ...base, id: 'mine', authorId: 'z', members: [{ userId: 'z', role: 'owner' }], days: [{ id: 'x1', date: '2027-07-01', stops: [] }] };
+  assert.equal(canTakeStop(src.days[0].stops[1]), false, 'a skipped stop isn’t offered');
+  const one = takeInto(dest, src, 'Justin', { stopId: 's3' }, { dayId: 'x1' }, 'p');
+  const got = one.days[0].stops[0];
+  assert.equal(got.title, 'Pizza by the harbor');
+  assert.equal(got.kind, 'food');
+  assert.equal(got.outcome, undefined);
+  assert.equal(got.from?.stopId, 's3');
+  const day = takeInto(dest, src, 'Justin', { dayIds: ['d1'] }, { atEnd: true }, 'q');
+  assert.deepEqual(day.days[1].stops.map((s) => s.title), ['Diocletian’s Palace', 'Pizza by the harbor']);
+  assert.ok(day.days[1].stops.every((s) => !s.outcome));
+  assert.equal(day.days[1].stops[1].cost, undefined, 'the planned stop’s price doesn’t come with a swap');
+});
+
+test('the fork tree doesn’t blame a fork for stops the travelers skipped', () => {
+  const src = marked();
+  const fork = forkTrip(src, 'f1', 'z');
+  const changes = forkChanges(src, fork, 'fork');
+  assert.ok(!changes.some((c) => c.includes('Kayak')), changes.join(' | '));
+});
+
+test('totals leave out estimates for skipped and swapped stops, but keep what was paid', () => {
+  let t = setOutcome(base, 's1', { status: 'skipped' });
+  t = { ...t, days: t.days.map((d) => ({ ...d, stops: d.stops.map((s) => (s.id === 's1' ? { ...s, cost: { lowCents: 2000, currency: 'EUR', per: 'person' as const } } : s)) })) };
+  assert.equal(stopPrice(t, t.days[0].stops[0], 'member'), undefined);
+  const paid = setOutcome(base, 's2', { status: 'skipped' });
+  assert.equal(stopPrice(paid, paid.days[0].stops[1], 'member')?.source, 'paid');
+  assert.ok(tripFit(marked(), 'member').stopsPerDay <= tripFit(base, 'member').stopsPerDay);
+});
+
+test('the trip map pins swaps where they happened', () => {
+  const days = mapDays(marked());
+  const pin = days[0].stops.find((s) => s.stop.id === 's3')!;
+  assert.deepEqual(pin.stop.location, { lat: 43.51, lng: 16.44 });
+  assert.equal(pin.n, 3);
 });

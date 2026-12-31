@@ -56,6 +56,8 @@ export type TripDraft = {
   /** Where the trip is, for stops with no position of their own. Unset until a place is known or picked. */
   center?: LatLng;
   days: DraftDay[];
+  /** Nothing said when the trip was, so the days sit on placeholder dates until the traveler picks the first day. */
+  datesUnknown?: boolean;
 };
 
 let keySeq = 0;
@@ -70,10 +72,21 @@ const fold = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').
 
 function cities(): Map<string, Airport> {
   if (!cityIndex) {
-    cityIndex = new Map();
+    // "Paris (Orly, Val-de-Marne)" is listed under Paris. A city with several
+    // airports (London, New York) sits at their middle, closer to the city itself.
+    const groups = new Map<string, Airport[]>();
     for (const a of allAirports()) {
-      const k = fold(a.city).trim();
-      if (k.length >= 4 && !cityIndex.has(k)) cityIndex.set(k, a);
+      const name = a.city.replace(/\s*\(.*$/, '').trim();
+      const k = fold(name);
+      if (k.length < 4) continue;
+      const g = groups.get(k) ?? [];
+      g.push({ ...a, city: name });
+      groups.set(k, g);
+    }
+    cityIndex = new Map();
+    for (const [k, g] of groups) {
+      const near = g.filter((a) => airportKm(a.location, g[0].location) < 80);
+      cityIndex.set(k, near.length > 1 ? { ...g[0], location: average(near.map((a) => a.location)) } : g[0]);
     }
   }
   return cityIndex;
@@ -166,6 +179,7 @@ export function draftFromText(parsed: ParsedItinerary, opts: { today: string; st
   for (const d of days) if (!d.spot && firstSpot) d.spot = firstSpot;
 
   const main = [...cityCount.values()].sort((a, b) => b.n - a.n)[0]?.a;
+  const datesUnknown = days.length > 0 && !parsed.days.some((d) => d.date) && !opts.startDate;
   // A flight's pin goes at its airport on the trip's side (where you leave from on the way home), not the far end.
   const here = main?.location ?? firstSpot;
   if (here)
@@ -181,6 +195,7 @@ export function draftFromText(parsed: ParsedItinerary, opts: { today: string; st
     country: main?.country ?? '',
     ...(main ? { center: main.location } : firstSpot ? { center: firstSpot } : {}),
     days,
+    ...(datesUnknown ? { datesUnknown } : {}),
   };
 }
 
@@ -219,6 +234,9 @@ const nearCity = (p: LatLng) => {
  * stop. With `usePlaces` off, photo positions are ignored entirely.
  */
 export function addPhotos(draft: TripDraft, photos: ImportPhoto[], opts: { usePlaces: boolean; today: string }): TripDraft {
+  // Undated text days with dated photos: start the text on the first photo's day.
+  const firstShot = photos.map((p) => p.takenAt?.slice(0, 10)).filter((d): d is string => !!d && isIsoDate(d)).sort()[0];
+  if (draft.datesUnknown && firstShot) draft = { ...shiftDraft(draft, firstShot), datesUnknown: undefined };
   const list = photos.slice(0, IMPORT_PHOTOS_MAX).map((p) => (opts.usePlaces ? p : { id: p.id, ...(p.takenAt ? { takenAt: p.takenAt } : {}) }));
   const days: DraftDay[] = draft.days.map((d) => ({ ...d, stops: d.stops.map((s) => ({ ...s, photoIds: [...s.photoIds] })) }));
   const dated = list.filter((p) => p.takenAt && isIsoDate(p.takenAt.slice(0, 10))).sort((a, b) => a.takenAt!.localeCompare(b.takenAt!));
@@ -301,7 +319,8 @@ export function addPhotos(draft: TripDraft, photos: ImportPhoto[], opts: { usePl
       if (!hadStops && (title === 'My trip' || !title)) title = `${main.city} trip`;
     }
   }
-  return { title: title || 'My trip', destination, country, ...(center ? { center } : {}), days };
+  const datesUnknown = (draft.datesUnknown || (!draft.days.length && !dated.length)) && !firstShot;
+  return { title: title || 'My trip', destination, country, ...(center ? { center } : {}), days, ...(datesUnknown ? { datesUnknown } : {}) };
 }
 
 /** The stop a photo belongs with on a day that has stops: the nearest one if it has a position, else the last one before it. */
@@ -334,6 +353,7 @@ function average(points: LatLng[]): LatLng {
 /** Moves every day so the first one falls on `start`, keeping the gaps between them. */
 export function shiftDraft(draft: TripDraft, start: string): TripDraft {
   if (!draft.days.length || !isIsoDate(start)) return draft;
+  if (draft.datesUnknown) draft = { ...draft, datesUnknown: undefined };
   const delta = Math.round((Date.parse(`${start}T12:00:00Z`) - Date.parse(`${draft.days[0].date}T12:00:00Z`)) / 86_400_000);
   if (!delta) return draft;
   return { ...draft, days: draft.days.map((d) => ({ ...d, date: addDays(d.date, delta) })) };
@@ -375,6 +395,7 @@ export function draftProblem(draft: TripDraft): string | null {
   if (!draft.title.trim()) return 'Give the trip a name.';
   if (!draft.days.length) return 'Paste an itinerary or add photos first.';
   if (!keptStops(draft)) return 'Keep at least one stop.';
+  if (draft.datesUnknown) return 'Pick the day the trip started.';
   if (!draft.center) return 'Pick where the trip was, so the stops land on the map.';
   return null;
 }
