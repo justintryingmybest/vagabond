@@ -7,8 +7,10 @@ import { anchorLabel, eventDate, placeAnchor } from './anchor.ts';
 import { addDays } from './dates.ts';
 import { type RankedLodging } from './lodging.ts';
 import { type Area, distanceKm, inAnyArea } from './geo.ts';
+import { addHomeTravel, type HomeTrip } from './home-travel.ts';
+import { legOfDay, legRanges } from './legs.ts';
 import type { Day, Interest, LatLng, Stop, Trip, TripAnchor } from './types.ts';
-import { type DayWeather, weatherTips } from './weather-advice.ts';
+import { type DayWeather, type RainPlan, rainPlans, weatherTips } from './weather-advice.ts';
 
 export type Candidate = {
   id: string;
@@ -22,7 +24,12 @@ export type Candidate = {
   priceCents?: number;
   /** Place page this candidate came from. */
   placeId?: string;
+  /** Which leg of the trip (index into ProposalInput.legs) it was found in. */
+  leg?: number;
 };
+
+/** One part of a trip in several parts, in order. */
+export type TripLeg = { name: string; days: number; center: LatLng };
 
 export type ProposalSource = 'event' | 'trending' | 'forked' | 'top-rated' | 'excursions';
 
@@ -43,6 +50,10 @@ export type Proposal = {
   stay?: RankedLodging;
   basedOnTripId?: string;
   weatherAdjusted: boolean;
+  /** For a trip in several parts: each part's name and its days (1-based). */
+  legs?: { name: string; first: number; last: number }[];
+  /** Rainy days that still have outdoor plans, with indoor stand-ins. */
+  rainPlans?: RainPlan[];
 };
 
 export type ProposalInput = {
@@ -69,6 +80,13 @@ export type ProposalInput = {
    * filled starting with places closest to it.
    */
   anchor?: TripAnchor;
+  /**
+   * Parts of the trip, in order, when the traveler drew more than one area.
+   * Their days add up to dayCount. Candidates say which leg they're in.
+   */
+  legs?: TripLeg[];
+  /** Where the traveler leaves from and returns to. Adds the flights there and back. */
+  home?: HomeTrip;
 };
 
 /** Other stops on the event's own day, so the day stays about the event. */
@@ -79,7 +97,11 @@ const STOPS_PER_DAY = 3;
 const RECENT_WEIGHT = 5;
 const TRENDING_MIN = 5;
 
-export function proposeItineraries(input: ProposalInput): Proposal[] {
+export function proposeItineraries(given: ProposalInput): Proposal[] {
+  // A place found from two areas belongs to the earlier part of the trip, so it isn't planned twice.
+  const input = multiLeg(given)
+    ? { ...given, places: firstLegOnly(given.places), excursions: firstLegOnly(given.excursions) }
+    : given;
   const out: Proposal[] = [];
   const dates = Array.from({ length: input.dayCount }, (_, i) => addDays(input.startDate, i));
 
@@ -143,9 +165,20 @@ export function proposeItineraries(input: ProposalInput): Proposal[] {
   // 2. Highest-rated places that match the traveler's interests.
   const liked = (c: Candidate) =>
     input.interests.length === 0 || c.tags.some((t) => input.interests.includes(t));
-  const ranked = [...input.places]
-    .sort((a, b) => Number(liked(b)) - Number(liked(a)) || (b.rating ?? 0) - (a.rating ?? 0));
+  const rank = (cs: Candidate[]) =>
+    [...cs].sort((a, b) => Number(liked(b)) - Number(liked(a)) || (b.rating ?? 0) - (a.rating ?? 0));
+  const ranked = rank(input.places);
+  const legs = multiLeg(input);
   if (ranked.length > 0) {
+    const arrangeSpan = (cands: Candidate[], span: string[], prefix: string) =>
+      input.anchor && span.includes(input.anchor.date)
+        ? arrangeAround(cands.slice(0, span.length * STOPS_PER_DAY), span, input.anchor, prefix)
+        : arrange(cands.slice(0, span.length * STOPS_PER_DAY), span, prefix);
+    const days = legs
+      ? legRanges(legs.map((l) => l.days)).flatMap((r, li) =>
+          arrangeSpan(rank(input.places.filter((c) => c.leg === li)), dates.slice(r.first - 1, r.last), `tr-${li}`),
+        )
+      : arrangeSpan(ranked, dates, 'tr');
     out.push(
       finish(input, {
         id: 'top-rated',
@@ -155,10 +188,10 @@ export function proposeItineraries(input: ProposalInput): Proposal[] {
         country: input.country,
         blurb: input.anchor
           ? `The highest-rated spots for ${listInterests(input.interests)}, closest to it on the days nearest it.`
-          : `The highest-rated spots for ${listInterests(input.interests)}, grouped so each day stays in one part of the map.`,
-        days: input.anchor
-          ? arrangeAround(ranked.slice(0, input.dayCount * STOPS_PER_DAY), dates, input.anchor, 'tr')
-          : arrange(ranked.slice(0, input.dayCount * STOPS_PER_DAY), dates, 'tr'),
+          : legs
+            ? `The highest-rated spots for ${listInterests(input.interests)} in each part of the trip, in the order you drew them.`
+            : `The highest-rated spots for ${listInterests(input.interests)}, grouped so each day stays in one part of the map.`,
+        days,
         weatherAdjusted: false,
       }),
     );
@@ -166,17 +199,25 @@ export function proposeItineraries(input: ProposalInput): Proposal[] {
 
   // 3. One bookable excursion per day, filled out with nearby places.
   if (input.excursions.length > 0) {
+    const legDays = legs?.map((l) => l.days);
+    const starts = legDays ? legRanges(legDays).map((r) => r.first - 1) : [0];
     const days = dates.map((date, i) => {
-      const exc = input.excursions[i % input.excursions.length];
-      const nearby = ranked
-        .filter((p) => p.id !== exc.id)
-        .sort((a, b) => distanceKm(a.location, exc.location) - distanceKm(b.location, exc.location))
-        .slice(i * 2, i * 2 + 2);
+      // With several parts, each day's tour and stops come from that day's part.
+      const li = legDays ? legOfDay(legDays, i) : undefined;
+      const k = i - (li === undefined ? 0 : starts[li]);
+      const pool = li === undefined ? input.excursions : input.excursions.filter((c) => c.leg === li);
+      const placesHere = li === undefined ? ranked : ranked.filter((c) => c.leg === li);
+      const exc = pool.length ? pool[k % pool.length] : undefined;
+      const near = exc?.location ?? legs?.[li ?? 0]?.center ?? placesHere[0]?.location;
+      const nearby = placesHere
+        .filter((p) => p.id !== exc?.id)
+        .sort((a, b) => (near ? distanceKm(a.location, near) - distanceKm(b.location, near) : 0))
+        .slice(k * 2, k * 2 + (exc ? 2 : STOPS_PER_DAY));
       return {
         id: `p-exc-${i}`,
         date,
-        title: exc.title,
-        stops: [exc, ...nearby].map((c, n) => toStop(c, `exc-${i}-${n}`)),
+        ...(exc ? { title: exc.title } : {}),
+        stops: [...(exc ? [exc] : []), ...nearby].map((c, n) => toStop(c, `exc-${i}-${n}`)),
       };
     });
     out.push(
@@ -193,7 +234,31 @@ export function proposeItineraries(input: ProposalInput): Proposal[] {
     );
   }
 
-  return out;
+  if (!legs) return out;
+  const ranges = legRanges(legs.map((l) => l.days));
+  // Community trips keep their own shape; the generated plans follow the legs.
+  return out.map((p) =>
+    p.basedOnTripId ? p : { ...p, legs: legs.map((l, i) => ({ name: l.name, ...ranges[i] })) },
+  );
+}
+
+function firstLegOnly(cs: Candidate[]): Candidate[] {
+  const seen = new Set<string>();
+  return [...cs]
+    .sort((a, b) => (a.leg ?? 0) - (b.leg ?? 0))
+    .filter((c) => {
+      const key = c.placeId ?? c.title;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+/** The legs, when the trip has more than one and they cover every day. */
+function multiLeg(input: ProposalInput): TripLeg[] | undefined {
+  const legs = input.legs;
+  if (!legs || legs.length < 2) return undefined;
+  return legs.reduce((n, l) => n + l.days, 0) === input.dayCount ? legs : undefined;
 }
 
 /**
@@ -252,19 +317,39 @@ function finish(input: ProposalInput, p: Proposal): Proposal {
       blurb: `Built around your ${anchorLabel(a.kind).toLowerCase()} on ${eventDate(a.date)}${a.startTime ? ` at ${a.startTime}` : ''}, which stays locked. ${p.blurb}`,
     };
   }
-  if (!input.weather) return p;
   let days = p.days;
   let adjusted = false;
-  for (const tip of weatherTips(days, input.weather)) {
+  const legs = multiLeg(input);
+  const legDays = legs?.map((l) => l.days);
+  for (const tip of input.weather ? weatherTips(days, input.weather) : []) {
     if (tip.kind !== 'swap') continue;
-    const a = days.find((d) => d.id === tip.dayId)!;
-    const b = days.find((d) => d.id === tip.withDayId)!;
+    const ai = days.findIndex((d) => d.id === tip.dayId);
+    const bi = days.findIndex((d) => d.id === tip.withDayId);
+    // Days only trade places within the same part of the trip.
+    if (legDays && legOfDay(legDays, ai) !== legOfDay(legDays, bi)) continue;
+    const a = days[ai];
+    const b = days[bi];
     days = days.map((d) =>
       d.id === a.id ? { ...d, title: b.title, stops: b.stops } : d.id === b.id ? { ...d, title: a.title, stops: a.stops } : d,
     );
     adjusted = true;
   }
-  return { ...p, days, weatherAdjusted: adjusted };
+  if (input.home) {
+    const all = input.areas.flatMap((x) => x.points);
+    const middle = all.length ? centerOf(all) : days[0]?.stops[0]?.location;
+    const arrive = legs?.[0]?.center ?? middle;
+    const leave = legs?.[legs.length - 1]?.center ?? middle;
+    if (arrive && leave) days = addHomeTravel(days, input.home, arrive, leave);
+  }
+  const plans = input.weather ? rainPlans(days, input.weather, [...input.places, ...input.excursions]) : [];
+  return { ...p, days, weatherAdjusted: adjusted, ...(plans.length ? { rainPlans: plans } : {}) };
+}
+
+function centerOf(points: LatLng[]): LatLng {
+  return {
+    lat: points.reduce((n, x) => n + x.lat, 0) / points.length,
+    lng: points.reduce((n, x) => n + x.lng, 0) / points.length,
+  };
 }
 
 function toStop(c: Candidate, id: string): Stop {

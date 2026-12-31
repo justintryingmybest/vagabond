@@ -9,6 +9,8 @@ export type MapMarker = {
   title: string;
   /** Dims the pin, e.g. a stop the current user is skipping. */
   muted?: boolean;
+  /** Pin color, e.g. the color of the trip leg it's in. Defaults to the theme tint. */
+  color?: string;
 };
 
 export type TripMapProps = {

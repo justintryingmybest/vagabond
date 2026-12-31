@@ -95,7 +95,7 @@ export function TripMap({
             coordinate={{ latitude: m.location.lat, longitude: m.location.lng }}
             title={m.title}
             anchor={{ x: 0.5, y: 0.5 }}>
-            <View style={[styles.pin, { backgroundColor: theme.tint, opacity: m.muted ? 0.4 : 1 }]}>
+            <View style={[styles.pin, { backgroundColor: m.color ?? theme.tint, opacity: m.muted ? 0.4 : 1 }]}>
               <Text style={styles.pinText}>{m.label}</Text>
             </View>
           </Marker>

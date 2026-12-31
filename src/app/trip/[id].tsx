@@ -200,7 +200,7 @@ function Itinerary({ trip, interactive, canRate }: { trip: Trip; interactive: bo
               </ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
                 {t.reason}
-                {weather?.[0]?.source === 'estimate' ? ' (Seasonal estimate.)' : ''}
+                {weatherNote(weather?.find((w) => w.date === trip.days.find((d) => d.id === t.dayId)?.date)?.source)}
               </ThemedText>
               {t.kind === 'swap' && interactive ? (
                 <TextAction
@@ -241,13 +241,19 @@ function Itinerary({ trip, interactive, canRate }: { trip: Trip; interactive: bo
   );
 }
 
+function weatherNote(source?: DailyWeather['source']): string {
+  if (source === 'typical') return ' Based on typical weather for these dates in past years.';
+  if (source === 'estimate') return ' (Seasonal estimate.)';
+  return '';
+}
+
 function WeatherChip({ w }: { w?: DailyWeather }) {
   if (!w) return null;
   const tone = w.rainChance >= 60 ? 'warning' : w.sky === 'clear' ? 'success' : 'neutral';
   return (
     <Pill
       tone={tone}
-      label={`${skyLabel[w.sky]} · ${toF(w.highC)}°F · ${w.rainChance}% rain${w.source === 'estimate' ? ' (est.)' : ''}`}
+      label={`${skyLabel[w.sky]} · ${toF(w.highC)}°F · ${w.rainChance}% rain${w.source === 'estimate' ? ' (est.)' : w.source === 'typical' ? ' (typical)' : ''}`}
     />
   );
 }

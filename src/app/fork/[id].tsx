@@ -10,6 +10,7 @@ import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react
 import { FlightEditor } from '@/components/flight-editor';
 import { LengthSlider } from '@/components/length-slider';
 import { Screen } from '@/components/screen';
+import { DateField } from '@/components/date-picker';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card, SectionTitle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -210,8 +211,8 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
   const warnings = preview && keeping ? anchorWarnings(preview).filter((w) => w.kind !== 'outside') : [];
 
   const create = () => {
-    if (keeping && !isIsoDate(anchorDate)) return setError('Enter your event’s date as YYYY-MM-DD, for example 2027-06-12.');
-    if (!keeping && !isIsoDate(startDate)) return setError('Enter the start date as YYYY-MM-DD, for example 2027-05-08.');
+    if (keeping && !isIsoDate(anchorDate)) return setError('Pick your event’s date.');
+    if (!keeping && !isIsoDate(startDate)) return setError('Pick a start date.');
     for (const [i, d] of mine.entries()) {
       const problem = checkFlight(d);
       if (problem) return setError(`Your flight ${mine.length > 1 ? `${i + 1} ` : ''}needs a fix. ${problem}`);
@@ -237,15 +238,7 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
         <TextInput value={title} onChangeText={setTitle} style={inputStyle} accessibilityLabel="Trip name" />
         {keeping ? null : (
           <>
-            <ThemedText type="smallBold">Start date</ThemedText>
-            <TextInput
-              value={startDate}
-              onChangeText={setStartDate}
-              placeholder="YYYY-MM-DD"
-              autoCapitalize="none"
-              style={inputStyle}
-              accessibilityLabel="Start date"
-            />
+            <DateField label="Start date" value={startDate} onChange={setStartDate} />
           </>
         )}
         <ThemedText type="small" themeColor="textSecondary">
@@ -271,14 +264,10 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
             </View>
             {keepAnchor ? (
               <>
-                <ThemedText type="smallBold">{`Your ${anchorLabel(anchor.kind).toLowerCase()}’s date`}</ThemedText>
-                <TextInput
+                <DateField
+                  label={`Your ${anchorLabel(anchor.kind).toLowerCase()}’s date`}
                   value={anchorDate}
-                  onChangeText={setAnchorDate}
-                  placeholder="YYYY-MM-DD"
-                  autoCapitalize="none"
-                  style={inputStyle}
-                  accessibilityLabel="Event date"
+                  onChange={setAnchorDate}
                 />
                 <ThemedText type="smallBold">Name it (optional)</ThemedText>
                 <TextInput
