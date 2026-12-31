@@ -199,6 +199,8 @@ export type Stop = {
   originReview?: StopReview;
   /** What this stop costs, roughly. Public, and copied when forking. */
   cost?: CostEstimate;
+  /** How long the stop takes, in minutes, as the travelers set it. Public, and copied when forking. */
+  durationMin?: number;
   /**
    * What the travelers paid each, on a published trip whose author chose to
    * share it (Trip.sharePaid). Set only by publicDoc() from the private

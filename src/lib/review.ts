@@ -7,7 +7,7 @@
  * short and plain, and screens show them only as text.
  */
 import { isPhotoRef } from './photos.ts';
-import { cleanAudience, cleanCost } from './prices.ts';
+import { cleanAudience, cleanCost, cleanDuration } from './prices.ts';
 import type { Day, Stop, StopReview, StopVerdict, Trip, TripOrigin } from './types.ts';
 
 /** Longest blurb on a stop or a day, in characters. */
@@ -126,7 +126,8 @@ export function cleanTripText(t: Trip): Trip {
       ...(db ? { blurb: db } : {}),
       ...(dob ? { originBlurb: dob } : {}),
       stops: day.stops.map((st) => {
-        const { review, originReview, cost: rawCost, paid: rawPaid, ...s } = st;
+        const { review, originReview, cost: rawCost, paid: rawPaid, durationMin: rawDur, ...s } = st;
+        const durationMin = cleanDuration(rawDur);
         const r = cleanReview(review);
         const or = cleanReview(originReview);
         const cost = cleanCost(rawCost);
@@ -137,6 +138,7 @@ export function cleanTripText(t: Trip): Trip {
           ...(or ? { originReview: or } : {}),
           ...(cost ? { cost } : {}),
           ...(paid ? { paid } : {}),
+          ...(durationMin ? { durationMin } : {}),
         };
       }),
     };

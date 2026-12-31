@@ -7,7 +7,7 @@ import { ExternalLink } from '@/components/external-link';
 import { TripMap } from '@/components/map/trip-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { DayCostText, StopCostText, TripFitCard } from '@/components/price-ui';
+import { DayCostText, StopMeta, TripFitCard } from '@/components/price-ui';
 import { ReportTrip } from '@/components/report-trip';
 import { Blurb, TravelerReview } from '@/components/review-ui';
 import { TravelerRow } from '@/components/social-ui';
@@ -19,12 +19,13 @@ import { Radius, Spacing } from '@/constants/theme';
 import { usePublicTrip } from '@/data/public-trip';
 import { useTrips } from '@/data/trip-store';
 import { photoSrc } from '@/lib/photos';
-import { dayCost, pricedLegs, stopPrice, travelCosts, tripFit } from '@/lib/prices';
+import { dayCost, pricedLegs, stopFacts, travelCosts, tripFit } from '@/lib/prices';
 import { recapStats, routeStops, showsPageRecap } from '@/lib/recap';
 import { reviewCounts } from '@/lib/review';
 import { linkHost, safeUrl } from '@/lib/safe-url';
 import { photoUploadsBase, siteUrl } from '@/lib/supabase-config';
 import { tripLegs } from '@/lib/travel';
+import type { Leg } from '@/lib/travel';
 import type { Stop, Trip } from '@/lib/types';
 
 /** Site photos load from this site on the web, and from tripfork.app in the iOS app. */
@@ -132,7 +133,7 @@ export default function PublicTripScreen() {
               return (
                 <View key={s.id}>
                   {leg ? <TravelLine leg={leg} /> : null}
-                  <PublicStop trip={trip} stop={s} by={author.name} originBy={trip.origin?.authorName} />
+                  <PublicStop trip={trip} stop={s} leg={leg} by={author.name} originBy={trip.origin?.authorName} />
                 </View>
               );
             })}
@@ -144,7 +145,7 @@ export default function PublicTripScreen() {
   );
 }
 
-function PublicStop({ trip, stop: s, by, originBy }: { trip: Trip; stop: Stop; by: string; originBy?: string }) {
+function PublicStop({ trip, stop: s, leg, by, originBy }: { trip: Trip; stop: Stop; leg?: Leg; by: string; originBy?: string }) {
   const link = safeUrl(s.booking.url);
   const photos = (s.photos ?? []).map((p) => photoSrc(p, photoSite, photoUploadsBase)).filter((p): p is string => !!p);
   return (
@@ -155,12 +156,12 @@ function PublicStop({ trip, stop: s, by, originBy }: { trip: Trip; stop: Stop; b
         </ThemedText>
         <View style={styles.flex}>
           <ThemedText type="small">{s.title}</ThemedText>
+          <StopMeta facts={stopFacts(trip, s, 'public', leg)} paidBy={by} />
           {s.notes ? (
             <ThemedText type="small" themeColor="textSecondary">
               {s.notes}
             </ThemedText>
           ) : null}
-          <StopCostText price={stopPrice(trip, s, 'public')} paidBy={by} />
           <TravelerReview review={s.review} by={by} stopTitle={s.title} />
           {originBy ? <TravelerReview review={s.originReview} by={originBy} stopTitle={s.title} origin /> : null}
           {link ? (
