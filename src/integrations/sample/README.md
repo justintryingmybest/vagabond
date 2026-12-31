@@ -12,7 +12,8 @@ area" list, place pages and itinerary suggestions use these made-up guides.
 - `build.ts` turns the compact entries into `PlaceDetails`, the same shape a
   live provider returns (`src/integrations/types.ts`). To go live, write a
   provider for that interface and swap it in `src/integrations/index.ts`.
-- `photos.ts` maps photo keys to bundled images with their credits. Keys with
+- `photos.ts` maps photo keys to bundled images in `assets/sample-places`
+  with their credits. Strip metadata (EXIF, GPS) before adding a photo. Keys with
   no photo show a colored placeholder with the category's icon.
 
 Notes for the live version (Google terms, free limits) are in the project's
