@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { cleanNote, cleanReview, condense, REVIEW_NOTE_MAX, setDayBlurb, setReview, setTripBlurb, TRIP_BLURB_MAX } from './review.ts';
+import { cleanNote, cleanReview, condense, REVIEW_NOTE_MAX, REVIEW_PHOTOS_MAX, setDayBlurb, setReview, setTripBlurb, TRIP_BLURB_MAX } from './review.ts';
 import { forkTrip, fromRow, publicDoc } from './trip-ops.ts';
 import type { Stop, StopReview, Trip } from './types.ts';
 
@@ -140,4 +140,19 @@ test('condense never drops locked days and never goes below them', () => {
   // Asking for the full length changes nothing.
   const full = condense(trip, { days: 7 });
   assert.deepEqual([full.dropDayIds, full.dropStopIds], [[], []]);
+});
+
+test('photos of what was ordered are cleaned, capped and go with the review into forks', () => {
+  const u = (n: number) => `upload/0b6f8a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b/0000000${n}-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg`;
+  assert.deepEqual(
+    cleanReview({ photos: [u(1), 'https://evil.example/pixel.gif', u(1), '/trips/x/a.jpg', 7, u(2), u(3), u(4)] }),
+    { photos: [u(1), '/trips/x/a.jpg', u(2), u(3)] },
+  );
+  assert.equal(REVIEW_PHOTOS_MAX, 4);
+  assert.equal(cleanReview({ photos: ['javascript:alert(1)'] }), undefined);
+  assert.equal(cleanReview({ photos: 'upload/x' }), undefined);
+  const rated = setReview(trip, 'ok-lunch', { stars: 4, photos: [u(1)] });
+  const fork = forkTrip(rated, 'f', 'b', { authorName: 'Justin' });
+  assert.deepEqual(fork.days[2].stops[1].originReview, { stars: 4, photos: [u(1)] });
+  assert.equal(fork.days[2].stops[1].review, undefined);
 });

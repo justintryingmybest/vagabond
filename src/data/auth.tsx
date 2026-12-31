@@ -8,6 +8,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
+import { deleteAllMyPhotos } from '@/lib/photo-upload';
 import { supabase } from '@/lib/supabase';
 import { siteUrl } from '@/lib/supabase-config';
 
@@ -113,6 +114,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       deleteAccount: async () => {
         if (!supabase) return 'Sign-in is not set up yet.';
+        // Their uploaded photos go first, while they're still signed in to delete them.
+        await deleteAllMyPhotos().catch(() => undefined);
         const { error } = await supabase.rpc('delete_my_account');
         if (error) return error.message;
         // The account is gone; clear the saved session on this device too.

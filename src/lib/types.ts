@@ -123,6 +123,13 @@ export type StopReview = {
   verdict?: StopVerdict;
   /** A blurb for people who fork the trip. Plain text, at most REVIEW_NOTE_MAX characters. Can stand alone, without stars. */
   note?: string;
+  /**
+   * On food stops: the travelers' photos of what they ordered, in order, at
+   * most REVIEW_PHOTOS_MAX. Entries as in src/lib/photos.ts (shipped with the
+   * site, or uploaded with location data removed). Travel with the review, so
+   * a fork shows them in originReview, credited to whoever took them.
+   */
+  photos?: string[];
 };
 
 /** What a forked trip keeps from the trip it came from, credited to its traveler. */

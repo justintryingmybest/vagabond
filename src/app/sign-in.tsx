@@ -17,6 +17,7 @@ import { useTrips } from '@/data/trip-store';
 const REASONS: Record<string, string> = {
   publish: 'Create a free account to publish your trip, so anyone with the link can see it and fork it.',
   invite: 'Create a free account to invite friends. They can join your trip and plan it with you.',
+  photos: 'Create a free account to add photos of what you ordered. They’re shown with your rating, and travelers who fork your trip see them too.',
   save: 'Create a free account to keep your trips on every device and plan them with friends.',
 };
 

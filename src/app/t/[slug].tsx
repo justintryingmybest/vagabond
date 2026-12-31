@@ -141,8 +141,8 @@ function PublicStop({ stop: s, by, originBy }: { stop: Stop; by: string; originB
               {s.notes}
             </ThemedText>
           ) : null}
-          <TravelerReview review={s.review} by={by} />
-          {originBy ? <TravelerReview review={s.originReview} by={originBy} origin /> : null}
+          <TravelerReview review={s.review} by={by} stopTitle={s.title} />
+          {originBy ? <TravelerReview review={s.originReview} by={originBy} stopTitle={s.title} origin /> : null}
           {link ? (
             <ExternalLink href={link}>
               <ThemedText type="small" themeColor="tint">{`${s.booking.provider ?? 'Book'} · ${linkHost(link)}`}</ThemedText>
