@@ -241,7 +241,27 @@ export default function PlaceScreen() {
         ) : null}
         {credits.length ? (
           <ThemedText type="caption" themeColor="textSecondary">
-            Photos: {credits.map((p) => p!.credit).join('; ')}
+            Photos:{' '}
+            {credits.map((p, i) => {
+              const url = safeUrl(p!.creditUrl);
+              return (
+                <ThemedText key={i} type="caption" themeColor="textSecondary">
+                  {i > 0 ? '; ' : ''}
+                  {url ? (
+                    <ThemedText
+                      type="caption"
+                      themeColor="textSecondary"
+                      style={styles.creditLink}
+                      accessibilityRole="link"
+                      onPress={() => WebBrowser.openBrowserAsync(url)}>
+                      {p!.credit}
+                    </ThemedText>
+                  ) : (
+                    p!.credit
+                  )}
+                </ThemedText>
+              );
+            })}
           </ThemedText>
         ) : null}
       </View>
@@ -375,5 +395,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   day: { paddingHorizontal: Spacing.three, borderRadius: Radius.sm, marginTop: 4 },
+  creditLink: { textDecorationLine: 'underline' },
   foot: { gap: 4, marginTop: Spacing.four },
 });
