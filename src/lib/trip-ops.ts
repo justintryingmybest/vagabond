@@ -6,7 +6,7 @@
 import { anchorLabel, isLockedDay } from './anchor.ts';
 import { addDays } from './dates.ts';
 import { carryToFork, cleanTripText } from './review.ts';
-import type { Booking, LatLng, Trip, TripAnchor } from './types.ts';
+import type { Booking, LatLng, Stop, Trip, TripAnchor } from './types.ts';
 
 type StopT = Trip['days'][number]['stops'][number];
 
@@ -107,6 +107,8 @@ export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = 
   if (anchor && opts.anchorDate) shift = daysBetween(anchor.date, opts.anchorDate);
   const added = opts.addStops ?? [];
   const drop = new Set([...(opts.dropStopIds ?? []), ...added.flatMap((a) => a.replaces ?? [])]);
+  // Getting to and from the author's home is theirs, not the copy's.
+  for (const d of src.days) for (const s of d.stops) if (s.homeTravel) drop.add(s.id);
   if (src.anchor && dropAnchor) {
     for (const d of src.days) for (const s of d.stops) if (s.anchorId === src.anchor.id) drop.add(s.id);
   }
@@ -242,6 +244,8 @@ export type PrivateDoc = {
   stops: Record<string, { skippedBy: string[]; booking: Booking; anchor?: AnchorStopDetail }>;
   /** The whole fixed event, when it's private. */
   anchor?: TripAnchor;
+  /** Flights to and from home, with where they sit, since the public plan leaves them out. */
+  homeStops?: { dayId: string; at: number; stop: Stop }[];
 };
 
 /** Is the trip's fixed event hidden from people outside the trip? Private unless the author says otherwise. */
@@ -273,7 +277,8 @@ export function publicDoc(t: Trip): TripDoc {
     days: doc.days.map((d) => ({
       ...d,
       ...(hide && d.date === hide.date && d.title === hide.title ? { title: anchorLabel(hide.kind) } : {}),
-      stops: d.stops.map((s) => {
+      // Where the travelers live stays private.
+      stops: d.stops.filter((s) => !s.homeTravel).map((s) => {
         const out: Trip['days'][number]['stops'][number] = { ...s, skippedBy: [], booking: publicBooking(s.booking) };
         if (hide && s.anchorId === hide.id) {
           delete out.notes;
@@ -296,14 +301,26 @@ function publicBooking(b: Booking): Booking {
 export function privateDoc(t: Trip): PrivateDoc {
   const hide = t.anchor && anchorIsPrivate(t.anchor) ? t.anchor : undefined;
   const stops: PrivateDoc['stops'] = {};
+  const homeStops: NonNullable<PrivateDoc['homeStops']> = [];
+  for (const d of t.days)
+    d.stops.forEach((s, at) => {
+      if (s.homeTravel) homeStops.push({ dayId: d.id, at, stop: s });
+    });
   for (const d of t.days)
     for (const s of d.stops) {
+      if (s.homeTravel) continue;
       stops[s.id] = { skippedBy: s.skippedBy, booking: s.booking };
       if (hide && s.anchorId === hide.id) {
         stops[s.id].anchor = { title: s.title, location: s.location, ...(s.notes ? { notes: s.notes } : {}) };
       }
     }
-  return { votes: t.votes, expenses: t.expenses, stops, ...(hide ? { anchor: hide } : {}) };
+  return {
+    votes: t.votes,
+    expenses: t.expenses,
+    stops,
+    ...(hide ? { anchor: hide } : {}),
+    ...(homeStops.length ? { homeStops } : {}),
+  };
 }
 
 export type TripRow = {
@@ -319,6 +336,15 @@ export type TripRow = {
   /** Present only for members (row-level security hides it from everyone else). */
   trip_private?: { doc: Partial<PrivateDoc> } | { doc: Partial<PrivateDoc> }[] | null;
 };
+
+/** Put a member's flights to and from home back where they were. */
+function withHomeStops(dayId: string, stops: Stop[], home: PrivateDoc['homeStops']): Stop[] {
+  const mine = (Array.isArray(home) ? home : []).filter((h) => h?.dayId === dayId && h.stop?.homeTravel === true);
+  if (!mine.length) return stops;
+  const out = stops.filter((s) => !s.homeTravel);
+  for (const h of [...mine].sort((a, b) => a.at - b.at)) out.splice(Math.min(Math.max(0, h.at), out.length), 0, h.stop);
+  return out;
+}
 
 /** A trip from a database row. Loaded ratings and blurbs are untrusted too, so they're cleaned. */
 export function fromRow(r: TripRow): Trip {
@@ -341,7 +367,8 @@ function rowToTrip(r: TripRow): Trip {
       ...(priv.anchor && r.doc.anchor && d.date === priv.anchor.date && d.title === anchorLabel(priv.anchor.kind)
         ? { title: priv.anchor.title }
         : {}),
-      stops: d.stops.map((s) => {
+      stops: withHomeStops(d.id, d.stops, priv.homeStops).map((s) => {
+        if (s.homeTravel) return s;
         const p = priv.stops?.[s.id];
         return {
           ...s,

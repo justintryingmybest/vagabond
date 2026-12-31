@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
+import { AirportField } from '@/components/airport-field';
 import { DateField, DateRangeField } from '@/components/date-picker';
 import { TripMap } from '@/components/map/trip-map';
 import { AREA_COLORS } from '@/components/map/types';
@@ -13,16 +14,20 @@ import { Spacing } from '@/constants/theme';
 import { useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { excursions, lodging, places, type PlaceCategory, type PlaceResult } from '@/integrations';
-import { getDailyWeather } from '@/integrations/weather';
-import { daysBetween } from '@/lib/calendar';
+import { type DailyWeather, getDailyWeather, skyLabel, toF } from '@/integrations/weather';
+import { daysBetween, MAX_TRIP_DAYS } from '@/lib/calendar';
 import { addDays, isIsoDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/costs';
+import { type Airport, airportKm, nearestAirport } from '@/lib/flights';
 import { type Area, centroid, inAnyArea } from '@/lib/geo';
+import { homeTravelSummary } from '@/lib/home-travel';
+import { fitDays, legDaysLabel, legOfDay, legRanges, moveItem, splitDays } from '@/lib/legs';
 import { rankLodging } from '@/lib/lodging';
 import { ANCHOR_KINDS, anchorLabel, datesAround } from '@/lib/anchor';
-import { type Proposal, proposeItineraries } from '@/lib/propose';
+import { type Proposal, proposeItineraries, type TripLeg } from '@/lib/propose';
 import { uuid } from '@/lib/trip-ops';
-import type { AnchorKind, Interest, LatLng, TripAnchor } from '@/lib/types';
+import type { AnchorKind, Day, Interest, LatLng, TripAnchor } from '@/lib/types';
+import { applyRainSwap } from '@/lib/weather-advice';
 
 const INTERESTS: Interest[] = [
   'history',
@@ -54,16 +59,37 @@ const SOURCE_LABEL: Record<Proposal['source'], string> = {
   excursions: 'Tours and activities',
 };
 
+/** An area drawn on the map. With two or more, each is a leg of the trip with its own days. */
+type PlanArea = Area & { days: number };
+
+const legColor = (i: number) => AREA_COLORS[i % AREA_COLORS.length];
+
+/** A name for a drawn area: the city of its airport when one is close, else "Area n". */
+function areaName(points: LatLng[], n: number): string {
+  const c = centroid(points);
+  const a = nearestAirport(c);
+  return airportKm(a.location, c) < 80 ? a.city : `Area ${n}`;
+}
+
+const SKY_EMOJI: Record<DailyWeather['sky'], string> = { clear: '☀️', cloudy: '⛅', rain: '🌧️', storm: '⛈️', snow: '❄️' };
+
 export default function PlanScreen() {
   const theme = useTheme();
   const store = useTrips();
   const me = store.me;
 
-  const [areas, setAreas] = useState<Area[]>([]);
+  const [areas, setAreas] = useState<PlanArea[]>([]);
   const [draft, setDraft] = useState<LatLng[] | null>(null);
   const [startDate, setStartDate] = useState(addDays(new Date().toISOString().slice(0, 10), 30));
   const [dayCount, setDayCount] = useState(3);
-  const endDate = addDays(startDate, dayCount - 1);
+  const [leaveFrom, setLeaveFrom] = useState<Airport | null>(null);
+  const [returnTo, setReturnTo] = useState<Airport | null>(null);
+  const [returnElsewhere, setReturnElsewhere] = useState(false);
+  const [weather, setWeather] = useState<DailyWeather[]>([]);
+  // With two or more areas, the trip's length is the legs' days added up.
+  const legsOn = areas.length >= 2;
+  const totalDays = legsOn ? areas.reduce((n, a) => n + a.days, 0) : dayCount;
+  const endDate = addDays(startDate, totalDays - 1);
   const [interests, setInterests] = useState<Interest[]>(me.interests);
   const [proposals, setProposals] = useState<Proposal[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -89,25 +115,54 @@ export default function PlanScreen() {
   const drawing = draft !== null;
   const shown = proposals?.find((p) => p.id === selected);
 
-  const markers = useMemo(
-    () =>
-      (shown?.days.flatMap((d) => d.stops) ?? []).map((s, i) => ({
-        id: s.id,
-        location: s.location,
-        label: String(i + 1),
-        title: s.title,
-      })),
-    [shown],
-  );
+  const markers = useMemo(() => {
+    if (!shown) return [];
+    const spans = shown.legs?.map((l) => l.last - l.first + 1);
+    return shown.days.flatMap((d, di) =>
+      d.stops.map((s) => ({ s, color: spans ? legColor(legOfDay(spans, di)) : undefined })),
+    ).map(({ s, color }, i) => ({ id: s.id, location: s.location, label: String(i + 1), title: s.title, ...(color ? { color } : {}) }));
+  }, [shown]);
+  // Before there's a plan, number the legs on the map.
+  const legPins = legsOn && !shown
+    ? areas.map((a, i) => ({ id: `leg-${a.id}`, location: centroid(a.points), label: String(i + 1), title: a.name, color: legColor(i) }))
+    : [];
   const showPin = eventKind && eventPin && !shown;
   const mapMarkers = showPin
-    ? [...markers, { id: 'event-pin', location: eventPin, label: '★', title: eventTitle || anchorLabel(eventKind) }]
-    : markers;
+    ? [...markers, ...legPins, { id: 'event-pin', location: eventPin, label: '★', title: eventTitle || anchorLabel(eventKind) }]
+    : [...markers, ...legPins];
 
   function finishArea() {
     if (!draft || draft.length < 3) return;
-    setAreas((a) => [...a, { id: `area-${Date.now()}`, name: `Area ${a.length + 1}`, points: draft }]);
+    let name = areaName(draft, areas.length + 1);
+    // Two areas near the same city get told apart.
+    if (areas.some((a) => a.name === name)) name = `${name} ${areas.filter((a) => a.name.startsWith(name)).length + 1}`;
+    const added = { id: `area-${Date.now()}`, name, points: draft, days: 1 };
+    const next = [...areas, added];
+    // A second area splits the trip into legs, keeping its length.
+    if (next.length >= 2) {
+      const split = splitDays(totalDays, next.length);
+      setAreas(next.map((a, i) => ({ ...a, days: split[i] })));
+    } else {
+      setAreas(next);
+    }
     setDraft(null);
+    setProposals(null);
+  }
+
+  function removeArea(id: string) {
+    const rest = areas.filter((x) => x.id !== id);
+    if (rest.length >= 2) {
+      const fit = fitDays(rest.map((a) => a.days), totalDays);
+      setAreas(rest.map((a, i) => ({ ...a, days: fit[i] })));
+    } else {
+      setAreas(rest);
+      setDayCount(Math.min(MAX_TRIP_DAYS, totalDays));
+    }
+    setProposals(null);
+  }
+
+  function changeArea(i: number, patch: Partial<PlanArea>) {
+    setAreas((all) => all.map((a, n) => (n === i ? { ...a, ...patch } : a)));
     setProposals(null);
   }
 
@@ -137,12 +192,32 @@ export default function PlanScreen() {
     const useAreas = areas.length ? areas : zone;
     if (useAreas.length === 0) return setError('Draw at least one area on the map first, or add what the trip is built around.');
     if (!anchor && !isIsoDate(startDate)) return setError('Pick your trip dates.');
+    if (leaveFrom === null && returnElsewhere && returnTo) return setError('Add where you’re leaving from too.');
     setError(null);
     setBusy(true);
-    const span = anchor ? datesAround(anchor.date, daysBefore, daysAfter) : { startDate, dayCount };
+    const span = anchor ? datesAround(anchor.date, daysBefore, daysAfter) : { startDate, dayCount: totalDays };
     const center = centroid(useAreas.flatMap((a) => a.points));
-    const label = anchor && !areas.length ? `near your ${anchorLabel(anchor.kind).toLowerCase()}` : useAreas.length === 1 ? 'in your area' : `across ${useAreas.length} areas`;
+    // Legs only when the days are the traveler's own split (not grown around an event).
+    const legs: TripLeg[] | undefined =
+      legsOn && !anchor ? areas.map((a) => ({ name: a.name, days: a.days, center: centroid(a.points) })) : undefined;
+    const names = areas.map((a) => a.name);
+    const placeName =
+      names.length === 1 && !/^Area \d+$/.test(names[0])
+        ? names[0]
+        : names.length > 1 && legs
+          ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+          : undefined;
+    const label = anchor && !areas.length
+      ? `near your ${anchorLabel(anchor.kind).toLowerCase()}`
+      : placeName
+        ? `in ${placeName}`
+        : useAreas.length === 1
+          ? 'in your area'
+          : `across ${useAreas.length} areas`;
     const dates = Array.from({ length: span.dayCount }, (_, i) => addDays(span.startDate, i));
+    // Each leg's weather comes from its own spot.
+    const legSpans = legs ? legRanges(legs.map((l) => l.days)) : [{ first: 1, last: dates.length }];
+    const weatherFor = (i: number) => (legs ? legs[i].center : center);
     const perArea = await Promise.all(
       useAreas.map(async (a) => {
         const c = centroid(a.points);
@@ -150,10 +225,11 @@ export default function PlanScreen() {
         return { p, e };
       }),
     );
-    const [weather, stays] = await Promise.all([
-      getDailyWeather(center, dates),
+    const [legWeather, stays] = await Promise.all([
+      Promise.all(legSpans.map((r, i) => getDailyWeather(weatherFor(i), dates.slice(r.first - 1, r.last)))),
       lodging.search(center),
     ]);
+    const weather = legWeather.flat();
     const published = store.trips.filter((t) => t.visibility === 'public' && t.publishedAt);
     const known = published.find((t) =>
       t.days.some((d) => d.stops.some((s) => inAnyArea(s.location, useAreas))),
@@ -163,6 +239,8 @@ export default function PlanScreen() {
       startDate: span.startDate,
       dayCount: span.dayCount,
       ...(anchor ? { anchor } : {}),
+      ...(legs ? { legs } : {}),
+      ...(leaveFrom ? { home: { from: leaveFrom, to: (returnElsewhere && returnTo) || leaveFrom } } : {}),
       interests,
       publishedTrips: published,
       forkCounts: store.forkCounts,
@@ -177,6 +255,7 @@ export default function PlanScreen() {
           tags: r.tags,
           rating: r.rating,
           kind: ['restaurant', 'cafe', 'market', 'bar'].includes(r.category) ? ('food' as const) : ('place' as const),
+          leg: ai,
         })),
       ),
       excursions: perArea.flatMap((x, ai) =>
@@ -191,11 +270,12 @@ export default function PlanScreen() {
           bookingUrl: r.bookingUrl,
           provider: r.provider,
           priceCents: r.priceCents,
+          leg: ai,
         })),
       ),
       weather,
       areaLabel: label,
-      destination: known?.destination ?? (anchor?.area || 'Your drawn area'),
+      destination: known?.destination ?? (anchor?.area || placeName || 'Your drawn area'),
       country: known?.country ?? '',
     });
     const seen = new Set<string>();
@@ -221,9 +301,28 @@ export default function PlanScreen() {
     );
     setGroup('all');
     setShowAll(false);
+    setWeather(weather);
     setProposals(result);
     setSelected(result[0]?.id ?? null);
     setBusy(false);
+  }
+
+  /** Put a rainy day's indoor stand-in into the plan. */
+  function swapForRain(proposalId: string, dayId: string, stopId: string) {
+    setProposals((all) =>
+      (all ?? []).map((p) => {
+        if (p.id !== proposalId) return p;
+        const plan = p.rainPlans?.find((r) => r.dayId === dayId);
+        const sw = plan?.swaps.find((x) => x.stopId === stopId);
+        if (!plan || !sw) return p;
+        const rest = plan.swaps.filter((x) => x.stopId !== stopId);
+        return {
+          ...p,
+          days: applyRainSwap(p.days, dayId, stopId, sw.alt),
+          rainPlans: p.rainPlans!.flatMap((r) => (r.dayId !== dayId ? [r] : rest.length ? [{ ...r, swaps: rest }] : [])),
+        };
+      }),
+    );
   }
 
   function create(p: Proposal) {
@@ -239,7 +338,7 @@ export default function PlanScreen() {
       endDate: p.days[p.days.length - 1].date,
       visibility: 'private',
       forkedFromId: p.basedOnTripId,
-      days: p.days,
+      days: p.legs ? p.days.map((d, i) => ({ ...d, title: d.title ?? legName(p, i) })) : p.days,
       votes: [],
       expenses: [],
     });
@@ -398,41 +497,99 @@ export default function PlanScreen() {
         )}
       </View>
 
-      {areas.length > 0 ? (
+      {areas.length > 0 && !(legsOn && !eventKind) ? (
         <View style={[styles.row, styles.wrap]}>
           {areas.map((a, i) => (
             <Pressable
               key={a.id}
               accessibilityRole="button"
               accessibilityLabel={`Remove ${a.name}`}
-              onPress={() => {
-                setAreas((all) => all.filter((x) => x.id !== a.id));
-                setProposals(null);
-              }}
-              style={[styles.areaChip, { borderColor: AREA_COLORS[i % AREA_COLORS.length] }]}>
+              onPress={() => removeArea(a.id)}
+              style={[styles.areaChip, { borderColor: legColor(i) }]}>
               <ThemedText type="small">{a.name} ✕</ThemedText>
             </Pressable>
           ))}
         </View>
       ) : null}
 
-      {eventKind ? null : (
-        <>
-          <SectionTitle>When and how long</SectionTitle>
-          <Card>
-            <DateRangeField
-              label="Trip dates"
-              start={startDate}
-              end={endDate}
-              onChange={(start, end) => {
-                setStartDate(start);
-                setDayCount(daysBetween(start, end) + 1);
-                setProposals(null);
-              }}
-            />
-          </Card>
-        </>
-      )}
+      <SectionTitle>{eventKind ? 'Getting there' : 'When and how long'}</SectionTitle>
+      <Card>
+        {eventKind ? null : (
+          <DateRangeField
+            label="Trip dates"
+            start={startDate}
+            end={endDate}
+            onChange={(start, end) => {
+              const days = daysBetween(start, end) + 1;
+              setStartDate(start);
+              if (legsOn) {
+                const fit = fitDays(areas.map((a) => a.days), days);
+                setAreas((all) => all.map((a, i) => ({ ...a, days: fit[i] })));
+              } else {
+                setDayCount(days);
+              }
+              setProposals(null);
+            }}
+          />
+        )}
+        {legsOn && !eventKind ? (
+          <View style={styles.legs}>
+            <ThemedText type="small" themeColor="textSecondary">
+              Your trip in {areas.length} parts, in this order
+            </ThemedText>
+            {areas.map((a, i) => (
+              <LegRow
+                key={a.id}
+                index={i}
+                area={a}
+                range={legRanges(areas.map((x) => x.days))[i]}
+                canAdd={totalDays < MAX_TRIP_DAYS}
+                isFirst={i === 0}
+                isLast={i === areas.length - 1}
+                onRename={(name) => changeArea(i, { name })}
+                onDays={(days) => changeArea(i, { days })}
+                onMove={(by) => {
+                  setAreas((all) => moveItem(all, i, by));
+                  setProposals(null);
+                }}
+                onRemove={() => removeArea(a.id)}
+              />
+            ))}
+          </View>
+        ) : null}
+        <AirportField
+          label="Leaving from"
+          value={leaveFrom}
+          onChange={(a) => {
+            setLeaveFrom(a);
+            setProposals(null);
+          }}
+        />
+        {returnElsewhere ? (
+          <AirportField
+            label="Returning to"
+            value={returnTo}
+            onChange={(a) => {
+              setReturnTo(a);
+              setProposals(null);
+            }}
+          />
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setReturnElsewhere((v) => !v);
+            setReturnTo(null);
+            setProposals(null);
+          }}>
+          <ThemedText type="small" style={{ color: theme.tint }}>
+            {returnElsewhere ? 'Returning to the same place' : 'Returning somewhere else?'}
+          </ThemedText>
+        </Pressable>
+        <ThemedText type="small" themeColor="textSecondary">
+          Optional. Adds your flights there and back. Only people on the trip see them, even if you share it.
+        </ThemedText>
+      </Card>
 
       <SectionTitle>Interests</SectionTitle>
       <View style={[styles.row, styles.wrap]}>
@@ -490,28 +647,58 @@ export default function PlanScreen() {
               <ThemedText type="small" themeColor="textSecondary">
                 {p.blurb}
               </ThemedText>
-              {p.days.map((d, i) => (
-                <ThemedText key={d.id} type="small">
-                  <ThemedText type="smallBold">Day {i + 1}: </ThemedText>
-                  {d.stops.length === 0 ? 'Free day' : null}
-                  {d.stops.map((s, n) => (
-                    <ThemedText key={s.id} type="small">
-                      {n > 0 ? ' → ' : ''}
-                      {s.placeId ? (
-                        <ThemedText
-                          type="small"
-                          style={{ color: theme.tint }}
-                          accessibilityRole="link"
-                          onPress={() => openPlace(s.placeId!)}>
-                          {s.title}
-                        </ThemedText>
-                      ) : (
-                        s.title
-                      )}
-                    </ThemedText>
-                  ))}
+              {homeTravelSummary(p.days) ? (
+                <ThemedText type="small" themeColor="textSecondary">
+                  {homeTravelSummary(p.days)}
                 </ThemedText>
-              ))}
+              ) : null}
+              {p.days.map((d, i) => {
+                const leg = p.legs?.findIndex((l) => l.first === i + 1) ?? -1;
+                const w = weather.find((x) => x.date === d.date);
+                const rain = p.rainPlans?.find((r) => r.dayId === d.id);
+                return (
+                  <View key={d.id} style={styles.dayLine}>
+                    {leg >= 0 && p.legs ? (
+                      <View style={[styles.row, styles.legHead]}>
+                        <LegBadge index={leg} />
+                        <ThemedText type="smallBold">{p.legs[leg].name}</ThemedText>
+                        <ThemedText type="small" themeColor="textSecondary">
+                          {legDaysLabel(p.legs[leg])}
+                        </ThemedText>
+                      </View>
+                    ) : null}
+                    <DayStops
+                      day={d}
+                      index={i}
+                      weather={w}
+                      onOpen={openPlace}
+                    />
+                    {rain ? (
+                      <View style={[styles.rain, { backgroundColor: theme.warningSoft }]}>
+                        <ThemedText type="small">
+                          🌧️ {rain.rainChance}% chance of rain
+                          {rain.source === 'typical' ? ' (typical for these dates)' : rain.source === 'estimate' ? ' (rough estimate)' : ''}.
+                        </ThemedText>
+                        {rain.swaps.map((sw) => (
+                          <View key={sw.stopId} style={[styles.row, styles.between, styles.rainRow]}>
+                            <ThemedText type="small" style={styles.flexText}>
+                              Swap {sw.stopTitle} for {sw.alt.title}
+                            </ThemedText>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Swap ${sw.stopTitle} for ${sw.alt.title}`}
+                              onPress={() => swapForRain(p.id, d.id, sw.stopId)}>
+                              <ThemedText type="smallBold" style={{ color: theme.tint }}>
+                                Swap
+                              </ThemedText>
+                            </Pressable>
+                          </View>
+                        ))}
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
               {p.stay ? (
                 <View style={[styles.stay, { borderColor: theme.border }]}>
                   <ThemedText type="small">
@@ -620,6 +807,119 @@ function aroundPin(p: LatLng): Area {
   };
 }
 
+/** The leg a day belongs to, by name. */
+function legName(p: Proposal, dayIndex: number): string | undefined {
+  return p.legs?.find((l) => dayIndex + 1 >= l.first && dayIndex + 1 <= l.last)?.name;
+}
+
+function LegBadge({ index }: { index: number }) {
+  return (
+    <View style={[styles.badge, { backgroundColor: legColor(index) }]}>
+      <ThemedText type="smallBold" style={styles.badgeText}>
+        {index + 1}
+      </ThemedText>
+    </View>
+  );
+}
+
+function DayStops({
+  day,
+  index,
+  weather,
+  onOpen,
+}: {
+  day: Day;
+  index: number;
+  weather?: DailyWeather;
+  onOpen: (placeId: string) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <ThemedText type="small">
+      <ThemedText type="smallBold">Day {index + 1}</ThemedText>
+      {weather ? (
+        <ThemedText
+          type="small"
+          themeColor="textSecondary"
+          accessibilityLabel={`${skyLabel[weather.sky]}, high ${toF(weather.highC)} degrees${weather.source === 'forecast' ? '' : ', typical for the date'}`}>
+          {` ${SKY_EMOJI[weather.sky]} ${toF(weather.highC)}°F`}
+        </ThemedText>
+      ) : null}
+      <ThemedText type="smallBold">: </ThemedText>
+      {day.stops.length === 0 ? 'Free day' : null}
+      {day.stops.map((s, n) => (
+        <ThemedText key={s.id} type="small">
+          {n > 0 ? ' → ' : ''}
+          {s.placeId ? (
+            <ThemedText type="small" style={{ color: theme.tint }} accessibilityRole="link" onPress={() => onOpen(s.placeId!)}>
+              {s.title}
+            </ThemedText>
+          ) : (
+            s.title
+          )}
+        </ThemedText>
+      ))}
+    </ThemedText>
+  );
+}
+
+function LegRow({
+  index,
+  area,
+  range,
+  canAdd,
+  isFirst,
+  isLast,
+  onRename,
+  onDays,
+  onMove,
+  onRemove,
+}: {
+  index: number;
+  area: PlanArea;
+  range: { first: number; last: number };
+  canAdd: boolean;
+  isFirst: boolean;
+  isLast: boolean;
+  onRename: (name: string) => void;
+  onDays: (days: number) => void;
+  onMove: (by: -1 | 1) => void;
+  onRemove: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.legRow, { borderColor: theme.border }]}>
+      <View style={[styles.row, styles.flush]}>
+        <LegBadge index={index} />
+        <TextInput
+          value={area.name}
+          onChangeText={(t) => onRename(t.slice(0, 40))}
+          onBlur={() => !area.name.trim() && onRename(`Area ${index + 1}`)}
+          accessibilityLabel={`Name of part ${index + 1}`}
+          style={[styles.legName, { color: theme.text }]}
+        />
+        <ThemedText type="small" themeColor="textSecondary">
+          {legDaysLabel(range)}
+        </ThemedText>
+      </View>
+      <View style={[styles.row, styles.between]}>
+        <View style={styles.row}>
+          <Stepper label="−" name={`Fewer days in ${area.name}`} onPress={() => onDays(Math.max(1, area.days - 1))} />
+          <ThemedText type="smallBold" style={styles.legCount}>
+            {area.days} {area.days === 1 ? 'day' : 'days'}
+          </ThemedText>
+          <Stepper label="+" name={`More days in ${area.name}`} onPress={() => canAdd && onDays(area.days + 1)} />
+        </View>
+        <View style={styles.row}>
+          {!isFirst ? <Stepper label="↑" name={`Move ${area.name} earlier`} onPress={() => onMove(-1)} /> : null}
+          {!isLast ? <Stepper label="↓" name={`Move ${area.name} later`} onPress={() => onMove(1)} /> : null}
+          <Stepper label="✕" name={`Remove ${area.name}`} onPress={onRemove} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function Stepper({ label, name, onPress }: { label: string; name?: string; onPress: () => void }) {
   const theme = useTheme();
   return (
@@ -679,4 +979,14 @@ const styles = StyleSheet.create({
   cta: { marginTop: Spacing.four, gap: Spacing.two },
   stay: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.two, gap: 2 },
   proposal: { marginBottom: Spacing.three, borderWidth: 1, borderColor: 'transparent' },
+  legs: { gap: Spacing.two },
+  legRow: { borderWidth: 1, borderRadius: 14, padding: Spacing.two, gap: Spacing.one },
+  legName: { flex: 1, fontSize: 15, fontFamily: 'PlusJakartaSans_700Bold', paddingVertical: 4 },
+  legCount: { minWidth: 56, textAlign: 'center' },
+  legHead: { marginTop: Spacing.one },
+  badge: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  badgeText: { color: '#fff', fontSize: 12, lineHeight: 16 },
+  dayLine: { gap: Spacing.one },
+  rain: { borderRadius: 12, paddingHorizontal: Spacing.two, paddingVertical: Spacing.one, gap: 2 },
+  rainRow: { marginTop: 0 },
 });

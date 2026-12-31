@@ -157,6 +157,11 @@ export type Stop = {
   anchorId?: string;
   /** Set on flights the traveler typed in themselves. */
   flight?: FlightInfo;
+  /**
+   * Travel to or from the traveler's home ("Leaving from" on the Plan tab).
+   * Personal, so it's kept for members and left out of published trips and forks.
+   */
+  homeTravel?: boolean;
   /** The travelers' own rating and blurb. A fork keeps it as originReview, credited to them. */
   review?: StopReview;
   /** On a forked trip: the original traveler's rating and blurb. */

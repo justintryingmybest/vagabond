@@ -12,8 +12,7 @@ export type Airport = { code: string; city: string; location: LatLng };
 
 let airports: Map<string, Airport> | undefined;
 
-/** Look up a 3-letter airport code. Returns undefined for codes we don't list. */
-export function findAirport(code: string): Airport | undefined {
+function allAirports(): Map<string, Airport> {
   if (!airports) {
     airports = new Map();
     for (const line of AIRPORT_ROWS.split('\n')) {
@@ -21,8 +20,46 @@ export function findAirport(code: string): Airport | undefined {
       if (c && city) airports.set(c, { code: c, city, location: { lat: Number(lat), lng: Number(lng) } });
     }
   }
-  return airports.get(normalizeCode(code));
+  return airports;
 }
+
+/** Look up a 3-letter airport code. Returns undefined for codes we don't list. */
+export function findAirport(code: string): Airport | undefined {
+  return allAirports().get(normalizeCode(code));
+}
+
+const fold = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+/**
+ * Airports matching what someone typed: an exact code first, then cities
+ * starting with the text, then cities containing it. At most `limit`.
+ */
+export function searchAirports(text: string, limit = 4): Airport[] {
+  const q = fold(text);
+  if (q.length < 2) return [];
+  const all = [...allAirports().values()];
+  const exact = q.length === 3 ? all.filter((a) => a.code.toLowerCase() === q) : [];
+  const starts = all.filter((a) => !exact.includes(a) && fold(a.city).startsWith(q));
+  const contains = q.length >= 3 ? all.filter((a) => !exact.includes(a) && !starts.includes(a) && fold(a.city).includes(q)) : [];
+  return [...exact, ...starts, ...contains].slice(0, limit);
+}
+
+/** The listed airport closest to a spot. */
+export function nearestAirport(p: LatLng): Airport {
+  let best: Airport | undefined;
+  let bestKm = Infinity;
+  for (const a of allAirports().values()) {
+    const d = km(a.location, p);
+    if (d < bestKm) {
+      best = a;
+      bestKm = d;
+    }
+  }
+  return best!;
+}
+
+/** Distance in km between two spots (flat-earth approximation, fine under ~1000 km). */
+export const airportKm = (a: LatLng, b: LatLng) => km(a, b);
 
 /** "ewr " -> "EWR". Keeps only letters, at most 3. */
 export const normalizeCode = (s: string) => s.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);

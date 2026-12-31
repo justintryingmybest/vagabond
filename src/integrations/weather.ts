@@ -1,10 +1,12 @@
 /**
  * Daily weather for a trip. Uses Open-Meteo (free, no key; its free tier is
  * for non-commercial use, so a paid plan is needed before a commercial launch).
- * Dates past the ~16-day forecast window, or any failed request, fall back to
- * a seasonal estimate that is clearly labeled as such in the UI.
+ * Dates in the ~16-day forecast window get the forecast. Later dates get the
+ * typical weather: the same dates over the last five years, from Open-Meteo's
+ * archive. If that fails too, a rough seasonal estimate, labeled as such.
  */
 import { addDays } from '@/lib/dates';
+import { historyRanges, type HistoryDay, typicalWeather } from '@/lib/typical-weather';
 import type { LatLng } from '@/lib/types';
 
 export type Sky = 'clear' | 'cloudy' | 'rain' | 'storm' | 'snow';
@@ -15,7 +17,7 @@ export type DailyWeather = {
   highC: number;
   /** Chance of rain, 0-100. */
   rainChance: number;
-  source: 'forecast' | 'estimate';
+  source: 'forecast' | 'typical' | 'estimate';
 };
 
 const FORECAST_DAYS = 16;
@@ -34,7 +36,56 @@ export async function getDailyWeather(at: LatLng, dates: string[]): Promise<Dail
       // Network or quota failure: fall through to estimates.
     }
   }
-  return dates.map((d) => forecast.get(d) ?? estimate(at, d));
+  const rest = dates.filter((d) => !forecast.has(d));
+  const typical = rest.length ? await fetchTypical(at, rest, today) : new Map<string, DailyWeather>();
+  return dates.map((d) => forecast.get(d) ?? typical.get(d) ?? estimate(at, d));
+}
+
+const typicalCache = new Map<string, Promise<Map<string, DailyWeather>>>();
+
+/** What these dates were like in recent years. Empty if the archive can't be reached. */
+function fetchTypical(at: LatLng, dates: string[], today: string): Promise<Map<string, DailyWeather>> {
+  const key = `${at.lat.toFixed(2)},${at.lng.toFixed(2)}:${dates.join(',')}`;
+  const hit = typicalCache.get(key);
+  if (hit) return hit;
+  const run = (async () => {
+    const years = await Promise.all(
+      historyRanges(dates, today).map(async (r) => {
+        try {
+          return { yearsBack: r.yearsBack, days: await fetchArchive(at, r.start, r.end) };
+        } catch {
+          return { yearsBack: r.yearsBack, days: [] };
+        }
+      }),
+    );
+    const out = new Map<string, DailyWeather>();
+    for (const t of typicalWeather(dates, years)) {
+      const sky: Sky = t.rainChance >= 60 ? (t.highC <= 1 ? 'snow' : 'rain') : t.rainChance >= 35 ? 'cloudy' : 'clear';
+      out.set(t.date, { date: t.date, sky, highC: t.highC, rainChance: t.rainChance, source: 'typical' });
+    }
+    if (out.size === 0) typicalCache.delete(key);
+    return out;
+  })();
+  typicalCache.set(key, run);
+  return run;
+}
+
+async function fetchArchive(at: LatLng, start: string, end: string): Promise<HistoryDay[]> {
+  const url =
+    `https://archive-api.open-meteo.com/v1/archive?latitude=${at.lat.toFixed(3)}&longitude=${at.lng.toFixed(3)}` +
+    `&daily=temperature_2m_max,precipitation_sum&timezone=auto&start_date=${start}&end_date=${end}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Open-Meteo archive ${res.status}`);
+  const json = (await res.json()) as {
+    daily?: { time?: string[]; temperature_2m_max?: (number | null)[]; precipitation_sum?: (number | null)[] };
+  };
+  const d = json.daily;
+  if (!d?.time) return [];
+  return d.time.map((date, i) => ({
+    date,
+    highC: d.temperature_2m_max?.[i] ?? null,
+    rainMm: d.precipitation_sum?.[i] ?? null,
+  }));
 }
 
 async function fetchOpenMeteo(at: LatLng, start: string, end: string) {

@@ -187,7 +187,7 @@ export function TripMap({
         boxSizing: 'border-box',
         borderRadius: '12px',
         border: '2px solid #fff',
-        background: theme.tint,
+        background: x.color ?? theme.tint,
         color: '#fff',
         font: '700 12px system-ui, sans-serif',
         display: 'flex',
