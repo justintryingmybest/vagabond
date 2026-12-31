@@ -22,7 +22,7 @@ export const munich: SampleCity = {
       tags: ['culinary', 'history', 'nightlife'],
       summary: 'Crackling pork knuckle and liter mugs under a vaulted ceiling',
       desc: 'A 200-year-old brewery tavern with long wooden tables, a brass band on weekends and regulars who keep their own steins in a locked cabinet. Share a table; that’s the custom.',
-      photos: ['beer-hall', 'schweinshaxe', 'pretzel'],
+      photos: ['pretzel', 'beer-hall', 'schweinshaxe'],
       dishes: [
         ['Schweinshaxe', 'schweinshaxe', 1890, 'Roast pork knuckle with dumpling'],
         ['Giant pretzel with obatzda', 'pretzel', 890],
@@ -74,10 +74,10 @@ export const munich: SampleCity = {
       cuisine: 'Café · Cakes',
       tags: ['culinary', 'relaxation'],
       summary: 'Apple strudel and Kaiserschmarrn in a 1920s coffee house',
-      desc: 'Velvet booths, newspapers on wooden sticks and a cake counter that stretches the length of the room. Order the Kaiserschmarrn to share; it arrives in the pan.',
+      desc: 'Velvet booths, newspapers on wooden sticks and a cake counter that stretches the length of the room. Order the Kaiserschmarrn to share; it comes with homemade applesauce.',
       photos: ['kaiserschmarrn', 'apfelstrudel', 'coffee-house'],
       dishes: [
-        ['Kaiserschmarrn', 'kaiserschmarrn', 1290, 'Shredded pancake with plum compote'],
+        ['Kaiserschmarrn', 'kaiserschmarrn', 1290, 'Shredded pancake with applesauce'],
         ['Apfelstrudel with vanilla sauce', 'apfelstrudel', 690],
         ['Melange', 'espresso', 450],
       ],
@@ -126,7 +126,7 @@ export const munich: SampleCity = {
       tags: ['nightlife', 'outdoors'],
       summary: '7,000 seats under chestnut trees around a pagoda',
       desc: 'Grab a tray, get a liter from the tap window and half a roast chicken from the grill, then find a shaded table. Bringing your own food is allowed at the plain wooden tables.',
-      photos: ['beer-garden', 'beer', 'roast-chicken'],
+      photos: ['pretzel', 'beer-garden', 'roast-chicken'],
       dishes: [
         ['Helles, 1 liter', 'beer', 1090],
         ['Half roast chicken', 'roast-chicken', 1290],
