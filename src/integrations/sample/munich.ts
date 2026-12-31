@@ -22,10 +22,11 @@ export const munich: SampleCity = {
       tags: ['culinary', 'history', 'nightlife'],
       summary: 'Crackling pork knuckle and liter mugs under a vaulted ceiling',
       desc: 'A 200-year-old brewery tavern with long wooden tables, a brass band on weekends and regulars who keep their own steins in a locked cabinet. Share a table; that’s the custom.',
-      photos: ['pretzel', 'beer-hall', 'schweinshaxe'],
+      photos: ['pretzel', 'schnitzel', 'beer-hall', 'schweinshaxe'],
       dishes: [
         ['Schweinshaxe', 'schweinshaxe', 1890, 'Roast pork knuckle with dumpling'],
         ['Giant pretzel with obatzda', 'pretzel', 890],
+        ['Schnitzel with potato salad', 'schnitzel', 1690, 'With lingonberry sauce'],
         ['Helles, 1 liter', 'beer', 1150],
       ],
       reviews: [
