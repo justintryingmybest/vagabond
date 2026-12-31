@@ -147,7 +147,7 @@ function MakeItYours({ trip, authorName, reality }: { trip: Trip; authorName: st
     .map((d, i) => ({ id: d.id, label: `Day ${i + 1}`, i }))
     .filter((d) => !droppedDays.has(d.id))
     .map(({ id, label }) => ({ id, label }));
-  const useMine = (j: (typeof journeys)[number]) => {
+  const swapInMine = (j: (typeof journeys)[number]) => {
     setDropped((d) => {
       const next = new Set(d);
       for (const id of j.stopIds) next.delete(id);
@@ -456,7 +456,7 @@ function MakeItYours({ trip, authorName, reality }: { trip: Trip; authorName: st
                   <TextAction label="Keep it" onPress={() => dropJourney(j, false)} />
                 ) : (
                   <>
-                    <TextAction label="Use my own flight" onPress={() => useMine(j)} />
+                    <TextAction label="Use my own flight" onPress={() => swapInMine(j)} />
                     <TextAction label="Remove" onPress={() => dropJourney(j, true)} />
                   </>
                 )}

@@ -4,7 +4,7 @@ import { type ComponentProps } from 'react';
 
 import { safeUrl } from '@/lib/safe-url';
 
-type Props = Omit<ComponentProps<typeof Link>, 'href'> & { href: Href & string };
+type Props = Omit<ComponentProps<typeof Link>, 'href'> & { href: string };
 
 /** Opens an https link outside the app. Anything that isn't a plain https link is shown as text, not a link. */
 export function ExternalLink({ href, ...rest }: Props) {

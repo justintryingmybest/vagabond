@@ -367,8 +367,8 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
 
   // Load, then reload whenever a trip we can see changes.
   useEffect(() => {
-    load();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    // First load right after the effect, not inside it, so its state updates don't cascade.
+    let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(load, 0);
     const reload = () => {
       clearTimeout(timer);
       timer = setTimeout(load, 400);

@@ -652,7 +652,7 @@ function Costs({ trip }: { trip: Trip }) {
       <SectionTitle>Costs</SectionTitle>
       <Card>
         <ThemedText type="small" themeColor="textSecondary">
-          {formatMoney(total)} across {all.length} expenses. People who skipped a stop don't pay
+          {formatMoney(total)} across {all.length} expenses. People who skipped a stop don’t pay
           for it.
         </ThemedText>
         {transfers.length === 0 ? (
