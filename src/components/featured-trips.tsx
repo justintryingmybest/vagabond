@@ -7,6 +7,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
+import { travelerNote } from '@/components/trip-card';
 import { Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { FEATURED } from '@/data/featured';
@@ -15,6 +16,7 @@ import { useTrips } from '@/data/trip-store';
 import { INTEREST_LABEL, INTERESTS, loadVisitorInterests, rankFeatured, saveVisitorInterests, type RankedFeature } from '@/lib/featured';
 import { photoSrc, tripPhotos } from '@/lib/photos';
 import { dateRange } from '@/lib/recap';
+import { reviewCounts } from '@/lib/review';
 import { slideshowPhotos } from '@/lib/slideshow';
 import { siteUrl } from '@/lib/supabase-config';
 import type { Interest, Trip } from '@/lib/types';
@@ -108,6 +110,9 @@ function FeaturedCard({ trip, feature, offset }: { trip: Trip; feature: RankedFe
     [feature.entry.cover, trip],
   );
   const { ref, src, index } = useSlideshow(photos, offset);
+  // The traveler's own note wins; the editor's one-liner is the fallback and isn't credited to them.
+  const note = travelerNote(trip, userName);
+  const must = reviewCounts(trip).must;
   return (
     <Link href={{ pathname: '/trip/[id]', params: { id: trip.id } }} asChild>
       <Pressable
@@ -143,11 +148,17 @@ function FeaturedCard({ trip, feature, offset }: { trip: Trip; feature: RankedFe
             <ThemedText type="heading" style={styles.title} numberOfLines={2}>
               {trip.title}
             </ThemedText>
-            <ThemedText type="small" style={styles.blurb} numberOfLines={2}>
-              {feature.entry.blurb}
-            </ThemedText>
+            {note ? (
+              <ThemedText type="small" style={[styles.blurb, styles.quote]} numberOfLines={3} accessibilityLabel={`${note.by}’s note: ${note.text}`}>
+                {`“${note.text}”`}
+              </ThemedText>
+            ) : (
+              <ThemedText type="small" style={styles.blurb} numberOfLines={2}>
+                {feature.entry.blurb}
+              </ThemedText>
+            )}
             <ThemedText type="caption" style={styles.caption}>
-              {trip.days.length} days · by {userName(trip.authorId)}
+              {[`${trip.days.length} days`, must ? `✓ ${must} must do${must > 1 ? 's' : ''}` : '', `${note && note.by !== userName(trip.authorId) ? `note by ${note.by} · ` : ''}by ${userName(trip.authorId)}`].filter(Boolean).join(' · ')}
             </ThemedText>
           </View>
         </View>
@@ -185,4 +196,5 @@ const styles = StyleSheet.create({
   caption: { color: 'rgba(255,255,255,0.88)' },
   title: { color: '#fff', fontSize: 22, lineHeight: 27 },
   blurb: { color: 'rgba(255,255,255,0.95)' },
+  quote: { fontStyle: 'italic' },
 });

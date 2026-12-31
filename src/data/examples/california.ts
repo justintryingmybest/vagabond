@@ -44,6 +44,7 @@ export const californiaTrip: Trip = {
   event: { name: 'Rams vs Bills, Monday Night Football', kind: 'sports', when: 'October 12, 2026' },
   authorId: JUSTIN,
   members: [{ userId: JUSTIN, role: 'owner' }],
+  blurb: 'A quick five days: the San Diego coast, a desert day, then LA for Monday Night Football. You\'ll want a car the whole way.',
   days: [
     {
       id: 'ca1',
@@ -62,7 +63,7 @@ export const californiaTrip: Trip = {
         stop({ id: 'ca1b', title: 'Pick up the rental car', kind: 'transit', location: P.san, startTime: '10:00', booking: usd('CAR1', 'Sample rental car, SAN pickup, LAX return', 280) }),
         stop({
           id: 'ca1c',
-          review: { verdict: 'skippable' },
+          review: { stars: 4, verdict: 'skippable', note: 'Go in the morning, before it gets warm.' },
           title: 'Balboa Park',
           kind: 'place',
           location: P.balboa,
@@ -73,7 +74,7 @@ export const californiaTrip: Trip = {
         }),
         stop({
           id: 'ca1d',
-          review: { verdict: 'must' },
+          review: { stars: 5, verdict: 'must', note: 'Go for golden hour. One of the best sunsets in town.' },
           title: 'Sunset Cliffs at golden hour',
           kind: 'place',
           location: P.sunsetCliffs,
@@ -110,7 +111,7 @@ export const californiaTrip: Trip = {
         stop({ id: 'ca3a', title: 'Drive to Joshua Tree', kind: 'transit', location: P.skullRock, startTime: '07:30', notes: 'About 2.5 hours from San Diego.' }),
         stop({
           id: 'ca3b',
-          review: { verdict: 'must' },
+          review: { stars: 5, verdict: 'must', note: 'Start early to beat the heat, and bring plenty of water.' },
           title: 'Joshua Tree National Park',
           kind: 'place',
           location: P.skullRock,
@@ -122,7 +123,7 @@ export const californiaTrip: Trip = {
         stop({ id: 'ca3c', title: 'Check in, Palm Springs', kind: 'lodging', location: P.palmSprings, startTime: '16:00' }),
         stop({
           id: 'ca3d',
-          review: { verdict: 'skippable' },
+          review: { stars: 3, verdict: 'skippable' },
           title: 'Dinner downtown in Palm Springs',
           kind: 'food',
           location: P.palmSprings,
@@ -151,7 +152,7 @@ export const californiaTrip: Trip = {
       stops: [
         stop({
           id: 'ca5a',
-          review: { verdict: 'must' },
+          review: { stars: 5, verdict: 'must', note: 'Buy a parking pass ahead and get there early.' },
           title: 'Rams vs Bills at SoFi Stadium',
           kind: 'excursion',
           location: P.sofi,

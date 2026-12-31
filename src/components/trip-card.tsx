@@ -8,6 +8,7 @@ import { Radius, Spacing } from '@/constants/theme';
 import { useTrips } from '@/data/trip-store';
 import { anchorEmoji, anchorSummary } from '@/lib/anchor';
 import { dateRange } from '@/lib/recap';
+import { cleanNote, reviewCounts } from '@/lib/review';
 import type { Trip } from '@/lib/types';
 
 /** Cover gradients, picked per trip so a list of trips reads as a colorful feed. */
@@ -32,6 +33,11 @@ export function TripCard({ trip, showAuthor = false }: { trip: Trip; showAuthor?
   const toBook = trip.days.flatMap((d) => d.stops).filter((s) => s.booking.status === 'to_book');
   const forks = forkCounts[trip.id] ?? 0;
   const recent = recentForks[trip.id] ?? 0;
+  // Shared trips carry the traveler's own word: their note and how many must dos they marked.
+  // Trips still being planned (like ones made from the map) don't.
+  const shared = !!trip.publishedAt;
+  const note = shared ? travelerNote(trip, userName) : undefined;
+  const must = shared ? reviewCounts(trip).must : 0;
 
   return (
     <Link href={{ pathname: '/trip/[id]', params: { id: trip.id } }} asChild>
@@ -60,7 +66,14 @@ export function TripCard({ trip, showAuthor = false }: { trip: Trip; showAuthor?
               {trip.days.length} days · {stops} stops
               {showAuthor ? ` · by ${userName(trip.authorId)}` : ''}
             </ThemedText>
+            {note ? (
+              <ThemedText type="small" numberOfLines={3} accessibilityLabel={`${note.by}’s note: ${note.text}`}>
+                <ThemedText type="small" style={styles.quote}>{`“${note.text}”`}</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">{` · ${note.by}`}</ThemedText>
+              </ThemedText>
+            ) : null}
             <View style={styles.pills}>
+              {must > 0 ? <Pill tone="success" label={`✓ ${must} must do${must > 1 ? 's' : ''}`} /> : null}
               {trip.members.length > 1 ? <Pill label={`${trip.members.length} travelers`} /> : null}
               {toBook.length > 0 ? <Pill tone="warning" label={`${toBook.length} to book`} /> : null}
               {trip.anchor ? <Pill tone="tint" label={`${anchorEmoji(trip.anchor.kind)} ${anchorSummary(trip.anchor)}`} /> : null}
@@ -101,7 +114,17 @@ const styles = StyleSheet.create({
   forkText: { color: '#fff' },
   body: { padding: Spacing.three, paddingTop: 12, gap: Spacing.two },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  quote: { fontStyle: 'italic' },
 });
+
+/** The traveler's note about the trip with their name, or on a fork that has none, the original traveler's. */
+export function travelerNote(trip: Trip, userName: (id: string) => string): { text: string; by: string } | undefined {
+  const own = cleanNote(trip.blurb, 600);
+  if (own) return { text: own, by: userName(trip.authorId) };
+  const origin = cleanNote(trip.origin?.blurb, 600);
+  if (origin && trip.origin) return { text: origin, by: trip.origin.authorName };
+  return undefined;
+}
 
 /** Big gradient cover for the top of a trip page. */
 export function TripCover({ trip, byline, children }: { trip: Trip; byline?: string; children?: ReactNode }) {
