@@ -20,16 +20,18 @@ import {
   type ReactNode,
 } from 'react';
 
-import { loadCarried, returnCarried, saveCarried, takeCarried } from '@/lib/carry-over';
+import { loadCarried, returnCarried, saveCarried, takeCarried, VISITOR_ID } from '@/lib/carry-over';
 import { supabase } from '@/lib/supabase';
 import { siteUrl } from '@/lib/supabase-config';
 import * as ops from '@/lib/trip-ops';
 import { unpublished } from '@/lib/draft';
+import { forgetOffline } from '@/lib/offline-trip';
+import { addStopPhoto, setOutcome } from '@/lib/outcome';
 import { setSharePaid, setStopCost, setSuitedFor } from '@/lib/prices';
 import { setDayBlurb, setReview, setTripBlurb } from '@/lib/review';
 import { cleanBio } from '@/lib/social';
 import { setTravelMode } from '@/lib/travel';
-import type { Booking, CostEstimate, RecapSettings, Stop, StopReview, TravelMode, Trip, TripAudience, User } from '@/lib/types';
+import type { Booking, CostEstimate, RecapSettings, Stop, StopOutcome, StopReview, TravelMode, Trip, TripAudience, User } from '@/lib/types';
 
 import { useAuth } from './auth';
 import { CURRENT_USER_ID, seedForkCounts, seedRecentForks, seedTrips, users as seedUsers } from './seed';
@@ -61,6 +63,10 @@ type TripStore = {
   updateBooking: (tripId: string, stopId: string, patch: Partial<Booking>) => void;
   /** Rate a stop for the trip (stars, must do or skippable, short note). Undefined clears it. */
   setReview: (tripId: string, stopId: string, review: StopReview | undefined) => void;
+  /** What really happened at a stop: did it, skipped it, swapped it. Undefined clears it. */
+  setOutcome: (tripId: string, stopId: string, outcome: StopOutcome | undefined) => void;
+  /** Add one of the traveler's uploaded photos to a stop. */
+  addStopPhoto: (tripId: string, stopId: string, ref: string) => void;
   /** How the travelers get to a stop from the one before. Undefined goes back to TripFork's guess. */
   setTravelMode: (tripId: string, stopId: string, mode: TravelMode | undefined) => void;
   /** A blurb about a day, for people who fork the trip. Empty clears it. */
@@ -187,6 +193,8 @@ function DemoStore({ children }: { children: ReactNode }) {
       toggleSkip: (tripId, stopId) => editTrip(tripId, (t) => ops.toggleSkip(t, stopId, me)),
       updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
       setReview: (tripId, stopId, review) => editTrip(tripId, (t) => setReview(t, stopId, review)),
+      setOutcome: (tripId, stopId, outcome) => editTrip(tripId, (t) => setOutcome(t, stopId, outcome)),
+      addStopPhoto: (tripId, stopId, ref) => editTrip(tripId, (t) => addStopPhoto(t, stopId, ref)),
       setTravelMode: (tripId, stopId, mode) => editTrip(tripId, (t) => setTravelMode(t, stopId, mode)),
       setDayBlurb: (tripId, dayId, text) => editTrip(tripId, (t) => setDayBlurb(t, dayId, text)),
       setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),
@@ -418,6 +426,8 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
 
   // Trips made before signing in (on this device) move into the account once.
   useEffect(() => {
+    // What the visitor kept for offline use stays behind; their account keeps its own.
+    forgetOffline(VISITOR_ID);
     const carried = takeCarried(userId);
     if (!carried.length) return;
     (async () => {
@@ -496,6 +506,8 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       toggleSkip: (tripId, stopId) => editTrip(tripId, (t) => ops.toggleSkip(t, stopId, userId)),
       updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
       setReview: (tripId, stopId, review) => editTrip(tripId, (t) => setReview(t, stopId, review)),
+      setOutcome: (tripId, stopId, outcome) => editTrip(tripId, (t) => setOutcome(t, stopId, outcome)),
+      addStopPhoto: (tripId, stopId, ref) => editTrip(tripId, (t) => addStopPhoto(t, stopId, ref)),
       setTravelMode: (tripId, stopId, mode) => editTrip(tripId, (t) => setTravelMode(t, stopId, mode)),
       setDayBlurb: (tripId, dayId, text) => editTrip(tripId, (t) => setDayBlurb(t, dayId, text)),
       setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),

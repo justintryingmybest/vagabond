@@ -161,6 +161,25 @@ export type TripOrigin = {
   blurb?: string;
 };
 
+/** What really happened at a stop, marked while traveling (src/lib/outcome.ts). */
+export type OutcomeStatus = 'done' | 'skipped' | 'swapped';
+
+/** What the travelers did instead of a swapped stop. */
+export type SwappedFor = {
+  /** Plain text, at most SWAP_TITLE_MAX characters. */
+  title: string;
+  kind?: StopKind;
+  /** Where it was. Unset means about where the planned stop was. */
+  location?: LatLng;
+};
+
+/** Did it, skipped it, or swapped it. One per stop for the whole group, like ratings. Public on published trips. */
+export type StopOutcome = {
+  status: OutcomeStatus;
+  /** Only on 'swapped'. */
+  instead?: SwappedFor;
+};
+
 /** How a traveler gets from one stop to the next (src/lib/travel.ts). */
 export type TravelMode = 'walk' | 'transit' | 'taxi' | 'drive';
 
@@ -210,6 +229,11 @@ export type Stop = {
    * Unset means TripFork's guess from distance (src/lib/travel.ts).
    */
   travelTo?: { mode: TravelMode };
+  /**
+   * What really happened, marked on the Today view: did it, skipped it, or
+   * swapped it for something else. Recaps and forks follow it. Not copied when forking.
+   */
+  outcome?: StopOutcome;
   /** Added by TripFork when a fork was made longer, not picked by any traveler. Shown with a "Suggested" label. */
   suggested?: boolean;
 };

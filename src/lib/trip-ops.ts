@@ -5,6 +5,7 @@
  */
 import { anchorLabel, isLockedDay } from './anchor.ts';
 import { addDays } from './dates.ts';
+import { cleanOutcomes, followReality } from './outcome.ts';
 import { paidEach } from './prices.ts';
 import { carryToFork, cleanTripText } from './review.ts';
 import type { InsertedDay } from './extend.ts';
@@ -97,12 +98,19 @@ export type ForkOptions = {
   authorName?: string;
   /** New days to add (a longer trip), each after a day of the original. See src/lib/extend.ts. */
   insertDays?: InsertedDay[];
+  /**
+   * Copy the original plan as it was written. By default a fork follows what
+   * the travelers really did: stops they skipped are left out and swapped
+   * stops become what they did instead (src/lib/outcome.ts).
+   */
+  asPlanned?: boolean;
 };
 
 export type AddedStop = { dayId: string; stop: StopT; replaces?: string[] };
 
 /** A private copy of a trip for `me`. Keeps the plan, not the group's personal state. */
-export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = {}): Trip {
+export function forkTrip(planned: Trip, id: string, me: string, opts: ForkOptions = {}): Trip {
+  const src = opts.asPlanned ? planned : followReality(planned);
   // Leaving out the event's own day means planning without the event.
   const eventDayDropped = !!src.anchor && src.days.some((d) => d.date === src.anchor!.date && opts.dropDayIds?.includes(d.id));
   const dropAnchor = opts.dropAnchor || eventDayDropped;
@@ -174,8 +182,9 @@ export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = 
     ...d,
     date: compact ? addDays(copy.startDate, i) : addDays(d.date, shift),
     // Photos are the author's memories, so they stay with the original.
-    stops: d.stops.filter((s) => !drop.has(s.id)).map(({ photos, paid, ...s }) => {
-      void photos;
+    stops: d.stops.filter((s) => !drop.has(s.id)).map(({ photos, paid, outcome, ...s }) => {
+      // What happened on their trip is theirs; the copy starts unmarked.
+      void [photos, outcome];
       // What the original travelers paid becomes the copy's estimate.
       const cost = s.cost ?? paid;
       return {
@@ -288,7 +297,7 @@ function publicAnchor(a: TripAnchor): TripAnchor {
 /** The shareable plan: no votes, expenses, skips, or booking details beyond status and link. A private event shows only its kind, date and rough area. */
 export function publicDoc(t: Trip): TripDoc {
   // Ratings and blurbs are public text: only clean ones go out.
-  const { id, authorId, visibility, publishedAt, slug, forkedFromId, members, editedAt, ...doc } = cleanTripText(t);
+  const { id, authorId, visibility, publishedAt, slug, forkedFromId, members, editedAt, ...doc } = cleanTripText(cleanOutcomes(t));
   void [id, authorId, visibility, publishedAt, slug, forkedFromId, members, editedAt];
   const hide = doc.anchor && anchorIsPrivate(doc.anchor) ? doc.anchor : undefined;
   return {
@@ -376,7 +385,7 @@ function withHomeStops(dayId: string, stops: Stop[], home: PrivateDoc['homeStops
 
 /** A trip from a database row. Loaded ratings and blurbs are untrusted too, so they're cleaned. */
 export function fromRow(r: TripRow): Trip {
-  const t = cleanTripText(rowToTrip(r));
+  const t = cleanOutcomes(cleanTripText(rowToTrip(r)));
   // The row's own time, never one written into the document.
   delete t.editedAt;
   if (r.updated_at) t.editedAt = r.updated_at;

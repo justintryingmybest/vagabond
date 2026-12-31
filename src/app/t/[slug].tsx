@@ -13,6 +13,7 @@ import { Blurb, TravelerReview } from '@/components/review-ui';
 import { TravelerRow } from '@/components/social-ui';
 import { TripCover } from '@/components/trip-card';
 import { TravelLine } from '@/components/travel-ui';
+import { OutcomePill } from '@/components/today-ui';
 import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
@@ -22,6 +23,7 @@ import { photoSrc } from '@/lib/photos';
 import { dayCost, pricedLegs, stopPrice, travelCosts, tripFit } from '@/lib/prices';
 import { recapStats, routeStops, showsPageRecap } from '@/lib/recap';
 import { reviewCounts } from '@/lib/review';
+import { asItHappened } from '@/lib/outcome';
 import { linkHost, safeUrl } from '@/lib/safe-url';
 import { photoUploadsBase, siteUrl } from '@/lib/supabase-config';
 import { tripLegs } from '@/lib/travel';
@@ -154,7 +156,18 @@ function PublicStop({ trip, stop: s, by, originBy }: { trip: Trip; stop: Stop; b
           {s.startTime ?? ''}
         </ThemedText>
         <View style={styles.flex}>
-          <ThemedText type="small">{s.title}</ThemedText>
+          <ThemedText type="small" style={s.outcome?.status === 'skipped' ? styles.struck : undefined}>
+            {asItHappened(s).title}
+          </ThemedText>
+          {/* What really happened, when it wasn't the plan. */}
+          {s.outcome && s.outcome.status !== 'done' ? (
+            <View style={styles.outcome}>
+              <OutcomePill stop={s} />
+              {s.outcome.status === 'swapped' ? (
+                <ThemedText type="small" themeColor="textSecondary">{`Planned: ${s.title}`}</ThemedText>
+              ) : null}
+            </View>
+          ) : null}
           {s.notes ? (
             <ThemedText type="small" themeColor="textSecondary">
               {s.notes}
@@ -195,4 +208,6 @@ const styles = StyleSheet.create({
   stop: { flexDirection: 'row', gap: Spacing.two },
   time: { width: 52 },
   flex: { flex: 1 },
+  struck: { textDecorationLine: 'line-through' },
+  outcome: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two, marginVertical: 2 },
 });

@@ -3,13 +3,22 @@
  * Pure, so the web image drawing and any later native version share them.
  */
 import { distanceKm } from './geo.ts';
+import { asItHappened, wasSkipped } from './outcome.ts';
 import { isPhotoRef } from './photos.ts';
 import { publicDoc } from './trip-ops.ts';
 import type { LatLng, Stop, Trip } from './types.ts';
 
-/** Stops shown on the route. Flights and hotels would pull the line off the map. */
+/**
+ * Stops shown on the route, as they really happened: skipped ones are left
+ * out and swapped ones are drawn where the travelers went instead. Flights
+ * and hotels would pull the line off the map.
+ */
 export const routeStops = (trip: Trip): Stop[] =>
-  trip.days.flatMap((d) => d.stops).filter((s) => s.kind !== 'flight' && s.kind !== 'lodging');
+  trip.days
+    .flatMap((d) => d.stops)
+    .filter((s) => !wasSkipped(s))
+    .map(asItHappened)
+    .filter((s) => s.kind !== 'flight' && s.kind !== 'lodging');
 
 export type RecapStats = {
   days: number;

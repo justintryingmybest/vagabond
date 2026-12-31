@@ -14,6 +14,8 @@ import { ReportTrip } from '@/components/report-trip';
 import { Blurb, BlurbEditor, ReviewEditor, TravelerReview, type PhotoMode } from '@/components/review-ui';
 import { TripCover } from '@/components/trip-card';
 import { TravelLine, DayTravelSummary } from '@/components/travel-ui';
+import { TodayEntry } from '@/components/today-entry';
+import { OutcomePill } from '@/components/today-ui';
 import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
@@ -99,6 +101,8 @@ export default function TripScreen() {
           onSignUp={auth.cloudAvailable ? () => router.push({ pathname: '/sign-in', params: { mode: 'signUp' } }) : undefined}
         />
       ) : null}
+
+      {isMember ? <TodayEntry trip={trip} /> : null}
 
       {recap ? <TripRecap trip={trip} handle={authorHandle} role={isOwner ? 'owner' : isMember ? 'member' : 'visitor'} /> : null}
 
@@ -402,6 +406,7 @@ function StopRow({
       {trip.origin ? <TravelerReview review={stop.originReview} by={trip.origin.authorName} stopTitle={stop.title} origin /> : null}
 
       <View style={styles.pills}>
+        <OutcomePill stop={stop} />
         {stop.suggested ? <Pill tone="neutral" label="✨ Suggested by TripFork" /> : null}
         {b.status === 'to_book' ? (
           <Pill tone="warning" label={owner ? `${owner} to book` : 'Needs booking'} />
