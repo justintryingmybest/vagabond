@@ -42,7 +42,7 @@ export function DayCostText({ total }: { total: CostTotal }) {
   if (!amount) return null;
   return (
     <ThemedText type="small" themeColor="textSecondary" style={styles.dayCost}>
-      {`${total.estimated ? 'About ' : ''}${amount} per person this day${total.unpriced ? ` · ${total.unpriced} not priced` : ''}`}
+      {`${total.estimated || total.travel ? 'About ' : ''}${amount} per person this day${total.travel ? ', getting around included' : ''}${total.unpriced ? ` · ${total.unpriced} not priced` : ''}`}
     </ThemedText>
   );
 }
@@ -69,7 +69,7 @@ export function TripFitCard({
   return (
     <Card style={styles.fit}>
       <ThemedText type="smallBold">{title}</ThemedText>
-      <Row label="Cost" value={cost ? `${fit.cost.estimated ? 'About ' : ''}${cost} per person` : 'Not priced yet'} note={cost ? sourceNote(fit.cost) : undefined} />
+      <Row label="Cost" value={cost ? `${fit.cost.estimated || fit.cost.travel ? 'About ' : ''}${cost} per person` : 'Not priced yet'} note={cost ? sourceNote(fit.cost) : undefined} />
       <Row label="Pace" value={`${fit.pace} · about ${fit.stopsPerDay} things a day`} />
       <Row
         label="Walking"

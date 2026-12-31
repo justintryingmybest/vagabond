@@ -11,6 +11,7 @@
  * kept apart ("€420 + $80") rather than converted.
  */
 import { distanceKm } from './geo.ts';
+import { sumTravelCost, tripLegs, type Leg } from './travel.ts';
 import type { CostEstimate, Stop, Trip, TripAudience } from './types.ts';
 
 export type CostSource = 'paid' | 'estimate';
@@ -29,6 +30,8 @@ export type CostTotal = {
   unpriced: number;
   /** Some costs were for the whole group and got split per person. */
   splitFor?: number;
+  /** Includes getting between stops (estimated in travel.ts). */
+  travel?: boolean;
 };
 
 /** Over this, a typed cost is treated as a mistake (about $1M in cents). */
@@ -136,6 +139,7 @@ function total(trip: Trip, stops: Stop[], view: PriceView, extras: CostEstimate[
   }
   for (const e of extras) {
     const c = cleanCost(e);
+    if (c) out.travel = true;
     if (c) {
       costs.push(perPerson(c, travelerCount(trip, view)));
       if (c.per === 'group') out.splitFor = travelerCount(trip, view);
@@ -158,6 +162,29 @@ export function dayCost(trip: Trip, dayIndex: number, view: PriceView, extras: (
 export function tripCost(trip: Trip, view: PriceView, travel?: (dayIndex: number) => CostEstimate | undefined): CostTotal {
   const extras = travel ? trip.days.map((_, i) => travel(i)).filter((e): e is CostEstimate => !!e) : [];
   return total(trip, trip.days.flatMap((d) => d.stops), view, extras);
+}
+
+/**
+ * The legs with no cost on journeys whose stop has its own price (a ferry
+ * ticket, a drive someone priced), so the same trip isn't priced twice.
+ */
+export function pricedLegs(trip: Trip, view: PriceView, legs: Leg[][]): Leg[][] {
+  const stops = new Map(trip.days.flatMap((d) => d.stops).map((s) => [s.id, s]));
+  return legs.map((day) =>
+    day.map((l) => {
+      const to = stops.get(l.toId);
+      if (!(l.type === 'journey' && l.cost && to && stopPrice(trip, to, view))) return l;
+      const { cost, ...rest } = l;
+      void cost;
+      return rest;
+    }),
+  );
+}
+
+/** Each day's cost of getting between stops, per person, for dayCost() and tripCost(). */
+export function travelCosts(trip: Trip, view: PriceView, legs: Leg[][] = tripLegs(trip)): (dayIndex: number) => CostEstimate | undefined {
+  const shown = pricedLegs(trip, view, legs);
+  return (i) => sumTravelCost(shown[i] ?? [], travelerCount(trip, view));
 }
 
 /** Money for people, not accountants: no cents on round amounts. */
@@ -186,7 +213,7 @@ export function formatCost(c: { lowCents: number; highCents?: number; currency: 
 
 /** Estimates shouldn't look precise: round outward to a friendly step. */
 function roughen(c: CurrencyTotal): CurrencyTotal {
-  const unit = (n: number) => (n < 100_00 ? 5_00 : n < 1000_00 ? 10_00 : 50_00);
+  const unit = (n: number) => (n < 20_00 ? 1_00 : n < 100_00 ? 5_00 : n < 1000_00 ? 10_00 : 50_00);
   return {
     ...c,
     lowCents: Math.floor(c.lowCents / unit(c.lowCents)) * unit(c.lowCents),
@@ -197,7 +224,7 @@ function roughen(c: CurrencyTotal): CurrencyTotal {
 /** "€420–600 + $80", or undefined when nothing is priced. Totals with estimates are rounded. */
 export function formatTotal(t: CostTotal): string | undefined {
   if (!t.totals.length) return undefined;
-  return t.totals.map((c) => formatCost(t.estimated ? roughen(c) : c)).join(' + ');
+  return t.totals.map((c) => formatCost(t.estimated || t.travel ? roughen(c) : c)).join(' + ');
 }
 
 /** Where a total's numbers came from, in plain words. */
@@ -207,6 +234,7 @@ export function sourceNote(t: CostTotal): string {
   else if (t.paid) parts.push('partly what the travelers paid, partly estimates');
   else if (t.estimated) parts.push('estimates');
   if (t.unpriced) parts.push(`${t.unpriced} stop${t.unpriced > 1 ? 's' : ''} not priced`);
+  if (t.travel) parts.push('includes getting around');
   if (t.splitFor && t.splitFor > 1) parts.push(`stays and cars split for ${t.splitFor}`);
   return parts.join(' · ');
 }

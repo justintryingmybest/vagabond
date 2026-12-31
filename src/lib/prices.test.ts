@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { cleanCost, dayCost, formatCost, formatTotal, setSharePaid, setStopCost, stopPrice, tripCost, tripFit } from './prices.ts';
+import { cleanCost, dayCost, formatCost, formatTotal, setSharePaid, setStopCost, stopPrice, travelCosts, tripCost, tripFit } from './prices.ts';
 import { forkTrip, publicDoc } from './trip-ops.ts';
 import type { Stop, Trip } from './types.ts';
 
@@ -111,4 +111,26 @@ test('pace and walking', () => {
   const fit = tripFit(trip(), 'public');
   assert.equal(fit.pace, 'Relaxed');
   assert.equal(fit.walkKmPerDay, 0);
+});
+
+test('a priced journey stop is not counted again as travel', () => {
+  const t: Trip = {
+    ...trip(),
+    days: [
+      {
+        id: 'd1',
+        date: '2026-06-01',
+        stops: [
+          stop('hotel', { kind: 'lodging', location: { lat: 44.8, lng: 20.4 } }),
+          stop('drive', { kind: 'transit', title: 'Drive to Loznica', location: { lat: 44.53, lng: 19.22 }, startTime: '12:00' }),
+        ],
+      },
+    ],
+  };
+  const unpriced = travelCosts(t, 'public')(0);
+  assert.ok(unpriced && unpriced.lowCents > 0, 'an unpriced drive gets a travel estimate');
+  const priced = setStopCost(t, 'drive', { lowCents: 2000, currency: 'EUR', per: 'group' });
+  assert.equal(travelCosts(priced, 'public')(0), undefined);
+  const total = dayCost(priced, 0, 'public', [travelCosts(priced, 'public')(0)]);
+  assert.deepEqual(total.totals, [{ currency: 'EUR', lowCents: 1000, highCents: 1000 }]);
 });

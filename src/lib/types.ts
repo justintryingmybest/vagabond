@@ -159,6 +159,9 @@ export type TripOrigin = {
   blurb?: string;
 };
 
+/** How a traveler gets from one stop to the next (src/lib/travel.ts). */
+export type TravelMode = 'walk' | 'transit' | 'taxi' | 'drive';
+
 export type Stop = {
   id: string;
   title: string;
@@ -200,6 +203,11 @@ export type Stop = {
    * booking price; never stored on the members' copy.
    */
   paid?: CostEstimate;
+  /**
+   * How the travelers get here from the stop before, when they picked it.
+   * Unset means TripFork's guess from distance (src/lib/travel.ts).
+   */
+  travelTo?: { mode: TravelMode };
   /** Added by TripFork when a fork was made longer, not picked by any traveler. Shown with a "Suggested" label. */
   suggested?: boolean;
 };
@@ -261,6 +269,8 @@ export type Trip = {
   visibility: TripVisibility;
   /** Set when the trip was published after completion. */
   publishedAt?: string;
+  /** When the trip last changed (ISO time). Kept off the public copy; drafts use it to sort. */
+  editedAt?: string;
   /** Short name in the public link, tripfork.app/t/<slug>. Set on publish. */
   slug?: string;
   /** The trip this one was forked from, for attribution and fork counts. */
