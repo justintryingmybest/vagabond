@@ -5,7 +5,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Card, Gradient, Pill } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
-import { useTrips } from '@/data/trip-store';
+import { isSampleTrip, useTrips } from '@/data/trip-store';
+import { editedAgo } from '@/lib/draft';
 import { anchorEmoji, anchorSummary } from '@/lib/anchor';
 import { dateRange } from '@/lib/recap';
 import { cleanNote, reviewCounts } from '@/lib/review';
@@ -28,7 +29,7 @@ export function coverFor(id: string): readonly [string, string] {
 }
 
 export function TripCard({ trip, showAuthor = false }: { trip: Trip; showAuthor?: boolean }) {
-  const { userName, forkCounts, recentForks } = useTrips();
+  const { userName, forkCounts, recentForks, currentUserId, cloud } = useTrips();
   const stops = trip.days.reduce((n, d) => n + d.stops.length, 0);
   const toBook = trip.days.flatMap((d) => d.stops).filter((s) => s.booking.status === 'to_book');
   const forks = forkCounts[trip.id] ?? 0;
@@ -38,6 +39,10 @@ export function TripCard({ trip, showAuthor = false }: { trip: Trip; showAuthor?
   const shared = !!trip.publishedAt;
   const note = shared ? travelerNote(trip, userName) : undefined;
   const must = shared ? reviewCounts(trip).must : 0;
+  const sample = !cloud && isSampleTrip(trip.id) && !shared;
+  // Your own drafts say so, and when they last changed.
+  const draft = !shared && !sample && trip.members.some((m) => m.userId === currentUserId);
+  const edited = draft ? editedAgo(trip.editedAt) : undefined;
 
   return (
     <Link href={{ pathname: '/trip/[id]', params: { id: trip.id } }} asChild>
@@ -65,6 +70,7 @@ export function TripCard({ trip, showAuthor = false }: { trip: Trip; showAuthor?
             <ThemedText type="small" themeColor="textSecondary">
               {trip.days.length} days · {stops} stops
               {showAuthor ? ` · by ${userName(trip.authorId)}` : ''}
+              {edited ? ` · edited ${edited}` : ''}
             </ThemedText>
             {note ? (
               <ThemedText type="small" numberOfLines={3} accessibilityLabel={`${note.by}’s note: ${note.text}`}>
@@ -73,6 +79,8 @@ export function TripCard({ trip, showAuthor = false }: { trip: Trip; showAuthor?
               </ThemedText>
             ) : null}
             <View style={styles.pills}>
+              {draft ? <Pill label="✎ Draft" /> : null}
+              {sample ? <Pill label="Sample" /> : null}
               {must > 0 ? <Pill tone="success" label={`✓ ${must} must do${must > 1 ? 's' : ''}`} /> : null}
               {trip.members.length > 1 ? <Pill label={`${trip.members.length} travelers`} /> : null}
               {toBook.length > 0 ? <Pill tone="warning" label={`${toBook.length} to book`} /> : null}
