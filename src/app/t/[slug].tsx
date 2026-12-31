@@ -8,6 +8,7 @@ import { TripMap } from '@/components/map/trip-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { ReportTrip } from '@/components/report-trip';
+import { Blurb, TravelerReview } from '@/components/review-ui';
 import { TripCover } from '@/components/trip-card';
 import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
@@ -16,6 +17,7 @@ import { usePublicTrip } from '@/data/public-trip';
 import { useTrips } from '@/data/trip-store';
 import { photoSrc } from '@/lib/photos';
 import { recapStats, routeStops, showsPageRecap } from '@/lib/recap';
+import { reviewCounts } from '@/lib/review';
 import { linkHost, safeUrl } from '@/lib/safe-url';
 import { siteUrl } from '@/lib/supabase-config';
 import type { Stop } from '@/lib/types';
@@ -52,6 +54,7 @@ export default function PublicTripScreen() {
   const route = routeStops(trip);
   const isMember = trip.members.some((m) => m.userId === store.currentUserId);
   const recap = showsPageRecap(trip);
+  const rated = reviewCounts(trip);
 
   return (
     <Screen inTabs={false} hero={<TripCover trip={trip} byline={`by @${author.handle}`} />}>
@@ -62,6 +65,7 @@ export default function PublicTripScreen() {
         <Pill label={`${stats.days} days`} />
         <Pill label={`${stats.stops} stops`} />
         {stats.km > 0 ? <Pill label={`${stats.km.toLocaleString('en-US')} km`} /> : null}
+        {rated.must ? <Pill tone="success" label={`${rated.must} must do${rated.must > 1 ? 's' : ''}`} /> : null}
       </View>
 
       {recap ? <TripRecap trip={trip} handle={author.handle} role={isOwner ? 'owner' : isMember ? 'member' : 'visitor'} /> : null}
@@ -82,8 +86,15 @@ export default function PublicTripScreen() {
       <ThemedText type="small" themeColor="textSecondary" style={styles.gapTop}>
         {trip.anchor
           ? 'Forking copies the plan into your own trip. Plan it around your own event’s date, or leave the event out.'
-          : 'Forking copies the plan into your own trip, so you can change dates and stops.'}
+          : 'Forking copies the plan into your own trip, so you can change dates and stops, or make it shorter.'}
       </ThemedText>
+
+      {trip.blurb || trip.origin?.blurb ? (
+        <Card style={styles.notes}>
+          {trip.origin?.blurb ? <Blurb text={trip.origin.blurb} by={trip.origin.authorName} origin /> : null}
+          <Blurb text={trip.blurb} by={author.name} />
+        </Card>
+      ) : null}
 
       <AnchorCard trip={trip} showWarnings={false} />
 
@@ -101,8 +112,10 @@ export default function PublicTripScreen() {
         <View key={day.id}>
           <SectionTitle>{`Day ${i + 1}${day.title ? ` · ${day.title}` : ''}`}</SectionTitle>
           <Card>
+            {day.originBlurb && trip.origin ? <Blurb text={day.originBlurb} by={trip.origin.authorName} origin /> : null}
+            <Blurb text={day.blurb} by={author.name} />
             {day.stops.map((s) => (
-              <PublicStop key={s.id} stop={s} />
+              <PublicStop key={s.id} stop={s} by={author.name} originBy={trip.origin?.authorName} />
             ))}
           </Card>
         </View>
@@ -112,7 +125,7 @@ export default function PublicTripScreen() {
   );
 }
 
-function PublicStop({ stop: s }: { stop: Stop }) {
+function PublicStop({ stop: s, by, originBy }: { stop: Stop; by: string; originBy?: string }) {
   const link = safeUrl(s.booking.url);
   const photos = (s.photos ?? []).map((p) => photoSrc(p, photoSite)).filter((p): p is string => !!p);
   return (
@@ -128,6 +141,8 @@ function PublicStop({ stop: s }: { stop: Stop }) {
               {s.notes}
             </ThemedText>
           ) : null}
+          <TravelerReview review={s.review} by={by} />
+          {originBy ? <TravelerReview review={s.originReview} by={originBy} origin /> : null}
           {link ? (
             <ExternalLink href={link}>
               <ThemedText type="small" themeColor="tint">{`${s.booking.provider ?? 'Book'} · ${linkHost(link)}`}</ThemedText>
@@ -155,6 +170,7 @@ const styles = StyleSheet.create({
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.three },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.three },
   gapTop: { marginTop: Spacing.two },
+  notes: { marginTop: Spacing.three, gap: Spacing.two },
   map: { marginTop: Spacing.three, borderRadius: Radius.lg, overflow: 'hidden' },
   stop: { flexDirection: 'row', gap: Spacing.two },
   time: { width: 52 },

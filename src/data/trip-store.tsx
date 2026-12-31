@@ -24,7 +24,8 @@ import { loadCarried, returnCarried, saveCarried, takeCarried } from '@/lib/carr
 import { supabase } from '@/lib/supabase';
 import { siteUrl } from '@/lib/supabase-config';
 import * as ops from '@/lib/trip-ops';
-import type { Booking, RecapSettings, Stop, Trip, User } from '@/lib/types';
+import { setDayBlurb, setReview, setTripBlurb } from '@/lib/review';
+import type { Booking, RecapSettings, Stop, StopReview, Trip, User } from '@/lib/types';
 
 import { useAuth } from './auth';
 import { CURRENT_USER_ID, seedForkCounts, seedRecentForks, seedTrips, users as seedUsers } from './seed';
@@ -54,6 +55,12 @@ type TripStore = {
   /** Toggle the current user's opt-out of a stop. */
   toggleSkip: (tripId: string, stopId: string) => void;
   updateBooking: (tripId: string, stopId: string, patch: Partial<Booking>) => void;
+  /** Rate a stop for the trip (stars, must do or skippable, short note). Undefined clears it. */
+  setReview: (tripId: string, stopId: string, review: StopReview | undefined) => void;
+  /** A blurb about a day, for people who fork the trip. Empty clears it. */
+  setDayBlurb: (tripId: string, dayId: string, text: string) => void;
+  /** A blurb about the whole trip. Empty clears it. */
+  setTripBlurb: (tripId: string, text: string) => void;
   castVote: (tripId: string, voteId: string, optionId: string) => void;
   publish: (tripId: string) => void;
   /** The author's choices for the recap on the trip's public page. */
@@ -162,6 +169,9 @@ function DemoStore({ children }: { children: ReactNode }) {
       userName: (id) => seedName(id) ?? 'Someone',
       toggleSkip: (tripId, stopId) => editTrip(tripId, (t) => ops.toggleSkip(t, stopId, me)),
       updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
+      setReview: (tripId, stopId, review) => editTrip(tripId, (t) => setReview(t, stopId, review)),
+      setDayBlurb: (tripId, dayId, text) => editTrip(tripId, (t) => setDayBlurb(t, dayId, text)),
+      setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, me)),
       publish: (tripId) => editTrip(tripId, published),
       setRecap: (tripId, recap) => editTrip(tripId, (t) => ({ ...t, recap })),
@@ -456,6 +466,9 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       userName: (id) => (id === userId ? 'You' : (profiles.find((u) => u.id === id)?.name ?? seedName(id) ?? 'Someone')),
       toggleSkip: (tripId, stopId) => editTrip(tripId, (t) => ops.toggleSkip(t, stopId, userId)),
       updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
+      setReview: (tripId, stopId, review) => editTrip(tripId, (t) => setReview(t, stopId, review)),
+      setDayBlurb: (tripId, dayId, text) => editTrip(tripId, (t) => setDayBlurb(t, dayId, text)),
+      setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, userId)),
       publish: (tripId) => editTrip(tripId, published),
       setRecap: (tripId, recap) => editTrip(tripId, (t) => ({ ...t, recap })),

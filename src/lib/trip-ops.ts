@@ -5,6 +5,7 @@
  */
 import { anchorLabel, isLockedDay } from './anchor.ts';
 import { addDays } from './dates.ts';
+import { carryToFork, cleanTripText } from './review.ts';
 import type { Booking, LatLng, Trip, TripAnchor } from './types.ts';
 
 type StopT = Trip['days'][number]['stops'][number];
@@ -90,6 +91,8 @@ export type ForkOptions = {
    * by start time. If its day was left out, it moves to the next kept day.
    */
   addStops?: AddedStop[];
+  /** The original traveler's name, to credit their ratings and blurbs on the copy. */
+  authorName?: string;
 };
 
 export type AddedStop = { dayId: string; stop: StopT; replaces?: string[] };
@@ -167,7 +170,8 @@ export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = 
     }),
   }));
   for (const a of added) placeStop(copy, src, a, drop);
-  return copy;
+  // Ratings and blurbs stay the original traveler's, shown on the copy with their name.
+  return carryToFork(src, copy, opts.authorName?.trim() || 'the original traveler');
 }
 
 /** Put an added stop on its day (or the next kept one) in a sensible spot. */
@@ -257,7 +261,8 @@ function publicAnchor(a: TripAnchor): TripAnchor {
 
 /** The shareable plan: no votes, expenses, skips, or booking details beyond status and link. A private event shows only its kind, date and rough area. */
 export function publicDoc(t: Trip): TripDoc {
-  const { id, authorId, visibility, publishedAt, slug, forkedFromId, members, ...doc } = t;
+  // Ratings and blurbs are public text: only clean ones go out.
+  const { id, authorId, visibility, publishedAt, slug, forkedFromId, members, ...doc } = cleanTripText(t);
   void [id, authorId, visibility, publishedAt, slug, forkedFromId, members];
   const hide = doc.anchor && anchorIsPrivate(doc.anchor) ? doc.anchor : undefined;
   return {
@@ -315,7 +320,12 @@ export type TripRow = {
   trip_private?: { doc: Partial<PrivateDoc> } | { doc: Partial<PrivateDoc> }[] | null;
 };
 
+/** A trip from a database row. Loaded ratings and blurbs are untrusted too, so they're cleaned. */
 export function fromRow(r: TripRow): Trip {
+  return cleanTripText(rowToTrip(r));
+}
+
+function rowToTrip(r: TripRow): Trip {
   const members = (r.trip_members ?? []).map((m) => ({ userId: m.user_id, role: m.role }));
   // Public trips viewed by non-members don't expose the member list.
   if (!members.some((m) => m.userId === r.author_id)) members.unshift({ userId: r.author_id, role: 'owner' });
