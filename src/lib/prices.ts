@@ -27,6 +27,8 @@ export type CostTotal = {
   estimated: number;
   /** Stops with no cost at all, so people know the total is partial. */
   unpriced: number;
+  /** Some costs were for the whole group and got split per person. */
+  splitFor?: number;
 };
 
 /** Over this, a typed cost is treated as a mistake (about $1M in cents). */
@@ -60,9 +62,15 @@ export function cleanAudience(x: unknown): TripAudience[] | undefined {
   return out.length ? out : undefined;
 }
 
-/** How many people a group cost is split between. Public trips don't list members, so they count as one. */
-export function travelerCount(trip: Trip): number {
-  return Math.max(1, trip.members.length);
+/**
+ * People outside a trip don't see who went, and will travel in their own
+ * group, so shared costs (a stay, a rental car) are split for this many.
+ */
+export const PUBLIC_GROUP = 2;
+
+/** How many people a group cost is split between. */
+export function travelerCount(trip: Trip, view: PriceView = 'member'): number {
+  return view === 'public' ? PUBLIC_GROUP : Math.max(1, trip.members.length);
 }
 
 /** The cost for one traveler. */
@@ -91,7 +99,11 @@ export function stopPrice(trip: Trip, s: Stop, view: PriceView): StopPrice | und
   const shared = cleanCost(s.paid);
   if (shared) return { cost: perPerson(shared, 1), source: 'paid' };
   const est = cleanCost(s.cost);
-  if (est) return { cost: perPerson(est, travelerCount(trip)), source: 'estimate' };
+  if (est) return { cost: perPerson(est, travelerCount(trip, view)), source: 'estimate' };
+  // A listed price on something not booked yet (a tour's ticket) is private like any booking, but a fine estimate for members.
+  const b = s.booking;
+  if (view === 'member' && b.status !== 'booked' && b.priceCents && b.priceCents > 0)
+    return { cost: { lowCents: b.priceCents, currency: b.currency ?? 'USD', per: 'person' }, source: 'estimate' };
   return undefined;
 }
 
@@ -114,6 +126,7 @@ function total(trip: Trip, stops: Stop[], view: PriceView, extras: CostEstimate[
   const costs: CostEstimate[] = [];
   for (const s of stops.filter(counted)) {
     const p = stopPrice(trip, s, view);
+    if (p?.source === 'estimate' && cleanCost(s.cost)?.per === 'group') out.splitFor = travelerCount(trip, view);
     if (!p) out.unpriced++;
     else {
       costs.push(p.cost);
@@ -123,7 +136,10 @@ function total(trip: Trip, stops: Stop[], view: PriceView, extras: CostEstimate[
   }
   for (const e of extras) {
     const c = cleanCost(e);
-    if (c) costs.push(perPerson(c, travelerCount(trip)));
+    if (c) {
+      costs.push(perPerson(c, travelerCount(trip, view)));
+      if (c.per === 'group') out.splitFor = travelerCount(trip, view);
+    }
   }
   out.totals = sum(costs);
   return out;
@@ -168,10 +184,20 @@ export function formatCost(c: { lowCents: number; highCents?: number; currency: 
   return `${low}–${high.startsWith(low.replace(/[\d.,\s]+.*$/, '')) ? digits : high}`;
 }
 
-/** "€420–600 + $80", or undefined when nothing is priced. */
+/** Estimates shouldn't look precise: round outward to a friendly step. */
+function roughen(c: CurrencyTotal): CurrencyTotal {
+  const unit = (n: number) => (n < 100_00 ? 5_00 : n < 1000_00 ? 10_00 : 50_00);
+  return {
+    ...c,
+    lowCents: Math.floor(c.lowCents / unit(c.lowCents)) * unit(c.lowCents),
+    highCents: Math.ceil(c.highCents / unit(c.highCents)) * unit(c.highCents),
+  };
+}
+
+/** "€420–600 + $80", or undefined when nothing is priced. Totals with estimates are rounded. */
 export function formatTotal(t: CostTotal): string | undefined {
   if (!t.totals.length) return undefined;
-  return t.totals.map((c) => formatCost({ ...c, highCents: c.highCents })).join(' + ');
+  return t.totals.map((c) => formatCost(t.estimated ? roughen(c) : c)).join(' + ');
 }
 
 /** Where a total's numbers came from, in plain words. */
@@ -181,6 +207,7 @@ export function sourceNote(t: CostTotal): string {
   else if (t.paid) parts.push('partly what the travelers paid, partly estimates');
   else if (t.estimated) parts.push('estimates');
   if (t.unpriced) parts.push(`${t.unpriced} stop${t.unpriced > 1 ? 's' : ''} not priced`);
+  if (t.splitFor && t.splitFor > 1) parts.push(`stays and cars split for ${t.splitFor}`);
   return parts.join(' · ');
 }
 
@@ -261,4 +288,38 @@ export function setSharePaid(t: Trip, on: boolean, me: string): Trip {
   const { sharePaid: old, ...rest } = t;
   void old;
   return on ? { ...rest, sharePaid: true } : rest;
+}
+
+const COUNTRY_CURRENCY: Record<string, string> = {
+  'United States': 'USD',
+  Canada: 'CAD',
+  Mexico: 'MXN',
+  'United Kingdom': 'GBP',
+  Japan: 'JPY',
+  Switzerland: 'CHF',
+  Serbia: 'RSD',
+  Australia: 'AUD',
+  Thailand: 'THB',
+  ...Object.fromEntries(
+    ['Croatia', 'Germany', 'Portugal', 'Spain', 'Italy', 'France', 'Greece', 'Netherlands', 'Austria', 'Ireland', 'Belgium', 'Slovenia', 'Montenegro'].map((c) => [c, 'EUR']),
+  ),
+};
+
+/** The currency a new cost on this trip most likely uses: the one already used most, else the country's. */
+export function tripCurrency(trip: Trip): string {
+  const seen = new Map<string, number>();
+  for (const s of trip.days.flatMap((d) => d.stops)) {
+    const c = cleanCost(s.cost)?.currency ?? (s.booking.priceCents ? s.booking.currency : undefined);
+    if (c) seen.set(c, (seen.get(c) ?? 0) + 1);
+  }
+  const top = [...seen].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return top ?? COUNTRY_CURRENCY[trip.country] ?? 'USD';
+}
+
+/** "15", "15.50" or "1,200" typed by a person, in cents; undefined if it isn't a number. */
+export function parseAmount(text: string): number | undefined {
+  const t = text.replace(/[,\s]/g, '').replace(/^[^\d.]+/, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return undefined;
+  const cents = Math.round(Number(t) * 100);
+  return cents <= MAX_CENTS ? cents : undefined;
 }

@@ -7,6 +7,7 @@ import { AnchorCard } from '@/components/anchor-ui';
 import { TripMap } from '@/components/map/trip-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { CostEditor, DayCostText, StopCostText, TripFitCard } from '@/components/price-ui';
 import { ReportTrip } from '@/components/report-trip';
 import { Blurb, BlurbEditor, ReviewEditor, TravelerReview, type PhotoMode } from '@/components/review-ui';
 import { TripCover } from '@/components/trip-card';
@@ -22,6 +23,7 @@ import { skyLabel, toF, type DailyWeather } from '@/integrations/weather';
 import { canUploadPhotos } from '@/lib/photo-upload';
 import { balances, expensesFromBookings, formatMoney, settleUp } from '@/lib/costs';
 import { centroid } from '@/lib/geo';
+import { dayCost, stopPrice, tripCurrency, tripFit, type PriceView } from '@/lib/prices';
 import { showsPageRecap } from '@/lib/recap';
 import { REVIEW_NOTE_MAX, TRIP_BLURB_MAX } from '@/lib/review';
 import type { Stop, Trip } from '@/lib/types';
@@ -162,6 +164,13 @@ export default function TripScreen() {
 
       <TripNotes trip={trip} canEdit={canEdit} />
 
+      <TripFitCard
+        title={isMember ? 'Cost and pace' : 'Is this trip for me?'}
+        fit={tripFit(trip, isMember ? 'member' : 'public')}
+        onEditSuited={canEdit ? (list) => store.setSuitedFor(trip.id, list) : undefined}
+        footer={isOwner ? <SharePaid trip={trip} /> : null}
+      />
+
       <AnchorCard trip={trip} me={store.currentUserId} showWarnings={isMember} />
 
       <Itinerary trip={trip} interactive={isMember} canRate={canEdit} />
@@ -182,6 +191,7 @@ function Itinerary({ trip, interactive, canRate }: { trip: Trip; interactive: bo
     trip.days.map((d) => d.date),
   );
   const tips = weather ? weatherTips(trip.days, weather) : [];
+  const view: PriceView = interactive ? 'member' : 'public';
   const dayName = (id: string) => {
     const i = trip.days.findIndex((d) => d.id === id);
     return `Day ${i + 1}`;
@@ -219,6 +229,7 @@ function Itinerary({ trip, interactive, canRate }: { trip: Trip; interactive: bo
           <SectionTitle action={<WeatherChip w={weather?.find((w) => w.date === day.date)} />}>
             Day {i + 1} · {day.title ?? day.date}
           </SectionTitle>
+          <DayCostText total={dayCost(trip, i, view)} />
           <DayNotes trip={trip} dayId={day.id} canEdit={canRate} />
           <TripMap
             height={180}
@@ -277,6 +288,7 @@ function StopRow({
   const needAccount = useAccountGate();
   const theme = useTheme();
   const [rating, setRating] = useState(false);
+  const [pricing, setPricing] = useState(false);
   // Photos of what was ordered: on food stops, for signed-in travelers.
   // Visitors are offered an account; builds without accounts don't offer it.
   const photoMode: PhotoMode =
@@ -315,6 +327,23 @@ function StopRow({
 
       {stop.notes ? <ThemedText type="small">{stop.notes}</ThemedText> : null}
 
+      {pricing ? (
+        <CostEditor
+          value={stop.cost}
+          currency={tripCurrency(trip)}
+          onCancel={() => setPricing(false)}
+          onSave={(c) => {
+            store.setStopCost(trip.id, stop.id, c);
+            setPricing(false);
+          }}
+        />
+      ) : (
+        <StopCostText
+          price={stopPrice(trip, stop, interactive ? 'member' : 'public')}
+          paidBy={interactive ? undefined : store.userName(trip.authorId)}
+        />
+      )}
+
       {rating ? (
         <ReviewEditor
           value={stop.review}
@@ -340,7 +369,7 @@ function StopRow({
           <Pill
             tone="success"
             label={`Booked${b.confirmationCode ? ` · ${b.confirmationCode}` : ''}${
-              b.priceCents ? ` · ${formatMoney(b.priceCents)}` : ''
+              b.priceCents ? ` · ${formatMoney(b.priceCents, b.currency)}` : ''
             }`}
           />
         ) : null}
@@ -367,6 +396,9 @@ function StopRow({
             label={skipping ? "I'm going" : "I'll skip this"}
             onPress={() => store.toggleSkip(trip.id, stop.id)}
           />
+          {canRate && !pricing ? (
+            <TextAction label={stop.cost ? 'Edit estimate' : 'Add cost estimate'} onPress={() => setPricing(true)} />
+          ) : null}
           {canRate && !rating ? (
             <TextAction
               label={stop.review ? 'Edit rating' : photoMode !== 'off' ? 'Rate & add photos' : 'Rate'}
@@ -376,6 +408,26 @@ function StopRow({
         </View>
       ) : null}
     </Card>
+  );
+}
+
+/** The author's choice to show what each traveler paid on the public page. Off by default. */
+function SharePaid({ trip }: { trip: Trip }) {
+  const store = useTrips();
+  const anyPaid = trip.days.some((d) => d.stops.some((s) => s.booking.status === 'booked' && s.booking.priceCents));
+  if (!anyPaid) return null;
+  return (
+    <View style={styles.stop}>
+      <ThemedText type="small" themeColor="textSecondary">
+        {trip.sharePaid
+          ? 'What each of you paid shows on the public page, so people who fork know the real cost. Booking codes stay private.'
+          : 'What you paid is private. People outside the trip see only estimates.'}
+      </ThemedText>
+      <TextAction
+        label={trip.sharePaid ? 'Hide what we paid' : 'Show what we paid on the public page'}
+        onPress={() => store.setSharePaid(trip.id, !trip.sharePaid)}
+      />
+    </View>
   );
 }
 

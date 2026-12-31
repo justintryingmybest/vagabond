@@ -20,6 +20,7 @@ import { useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { anchorEmoji, anchorLabel, anchorWarnings, eventDate } from '@/lib/anchor';
 import { isIsoDate } from '@/lib/dates';
+import { formatTotal, tripCost } from '@/lib/prices';
 import { extend, extendAfter, lengthCap } from '@/lib/extend';
 import { checkFlight, flightJourneys, flightStop, tripCenter, type MyFlight } from '@/lib/flights';
 import { Blurb } from '@/components/review-ui';
@@ -208,6 +209,8 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
   const preview = datesOk
     ? forkTrip(trip, 'preview', store.currentUserId, { ...options, addStops: addStops(mine.filter((d) => !checkFlight(d))) })
     : undefined;
+  const previewCost = preview ? tripCost(preview, 'public') : undefined;
+  const previewAmount = previewCost ? formatTotal(previewCost) : undefined;
   const warnings = preview && keeping ? anchorWarnings(preview).filter((w) => w.kind !== 'outside') : [];
 
   const create = () => {
@@ -248,6 +251,11 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
               ? 'The trip moves with your event’s date, so the plan stays in order.'
               : `Every day moves with it, so the plan stays in order.`}
         </ThemedText>
+        {previewCost && previewAmount ? (
+          <ThemedText type="small" themeColor="textSecondary">
+            {`About ${previewAmount} per person for what you keep, from the trip’s cost estimates${previewCost.unpriced ? `. ${previewCost.unpriced} stop${previewCost.unpriced > 1 ? 's have' : ' has'} no price yet` : ''}. Flights you add aren’t counted.`}
+          </ThemedText>
+        ) : null}
       </Card>
 
       {anchor ? (
