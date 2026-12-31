@@ -140,7 +140,7 @@ export function TripOverviewMap({
             label: String(n),
             title: `Day ${d.index + 1}, stop ${n}: ${stop.title}`,
             color: d.color,
-            muted: other || (!!me && stop.skippedBy.includes(me)),
+            muted: other || stop.outcome?.status === 'skipped' || (!!me && stop.skippedBy.includes(me)),
             noFit: other,
             onPress: () => pickStop(stop.id),
           };
@@ -157,7 +157,7 @@ export function TripOverviewMap({
       days.map((d) => ({
         id: d.dayId,
         color: d.color,
-        points: d.stops.map((s) => s.stop.location),
+        points: d.stops.filter((s) => s.stop.outcome?.status !== 'skipped').map((s) => s.stop.location),
         faint: selected !== null && d.dayId !== selected,
       })),
     [days, selected],

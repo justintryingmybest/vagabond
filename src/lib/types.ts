@@ -161,6 +161,39 @@ export type TripOrigin = {
   blurb?: string;
 };
 
+/** What really happened at a stop, marked while traveling (src/lib/outcome.ts). */
+export type OutcomeStatus = 'done' | 'skipped' | 'swapped';
+
+/** What the travelers did instead of a swapped stop. */
+export type SwappedFor = {
+  /** Plain text, at most SWAP_TITLE_MAX characters. */
+  title: string;
+  kind?: StopKind;
+  /** Where it was. Unset means about where the planned stop was. */
+  location?: LatLng;
+};
+
+/** Did it, skipped it, or swapped it. One per stop for the whole group, like ratings. Public on published trips. */
+export type StopOutcome = {
+  status: OutcomeStatus;
+  /** Only on 'swapped'. */
+  instead?: SwappedFor;
+};
+
+/**
+ * Credit for a piece (a stop or a day) taken from someone else's published
+ * trip into your own (src/lib/pieces.ts). Public on published trips, so it
+ * names only what was already public: the trip, its title and its traveler.
+ */
+export type PieceCredit = {
+  /** The published trip the piece came from. */
+  tripId: string;
+  /** Its title when the piece was taken. */
+  title: string;
+  /** Its traveler's display name when the piece was taken. */
+  authorName: string;
+};
+
 /** How a traveler gets from one stop to the next (src/lib/travel.ts). */
 export type TravelMode = 'walk' | 'transit' | 'taxi' | 'drive';
 
@@ -212,8 +245,15 @@ export type Stop = {
    * Unset means TripFork's guess from distance (src/lib/travel.ts).
    */
   travelTo?: { mode: TravelMode };
+  /**
+   * What really happened, marked on the Today view: did it, skipped it, or
+   * swapped it for something else. Recaps and forks follow it. Not copied when forking.
+   */
+  outcome?: StopOutcome;
   /** Added by TripFork when a fork was made longer, not picked by any traveler. Shown with a "Suggested" label. */
   suggested?: boolean;
+  /** Taken on its own from another traveler's trip, credited to them. `stopId` is the stop on their trip. */
+  from?: PieceCredit & { stopId: string };
 };
 
 export type Day = {
@@ -225,6 +265,8 @@ export type Day = {
   blurb?: string;
   /** On a forked trip: the original traveler's blurb about the day. */
   originBlurb?: string;
+  /** Taken as a whole day from another traveler's trip, credited to them. `dayId` is the day on their trip. */
+  from?: PieceCredit & { dayId: string };
 };
 
 export type VoteOption = { id: string; label: string; voterIds: string[] };
@@ -286,6 +328,18 @@ export type Trip = {
   blurb?: string;
   /** On a forked trip: what it keeps from the original, credited. */
   origin?: TripOrigin;
+  /**
+   * Other travelers' trips this one took days or stops from, besides the one
+   * it was forked from. Public when published, so the fork tree on their trip
+   * can show it.
+   */
+  mixedFrom?: PieceCredit[];
+  /**
+   * On a fork, or a trip with pieces of others: a note to the original
+   * traveler ("what I'd tell you"). Shows in their trip's fork tree only once
+   * this trip is published. Plain text, at most FORK_NOTE_MAX characters.
+   */
+  forkNote?: string;
   /** Who the trip suited, picked by the travelers. Not copied when forking. */
   suitedFor?: TripAudience[];
   /** The author chose to show what each traveler paid on the public page. Off by default. */

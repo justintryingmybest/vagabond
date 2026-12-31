@@ -1,6 +1,8 @@
 /**
  * Sample data for the beta until Supabase is wired up. Names are placeholders.
  */
+import { takeInto } from '@/lib/pieces';
+import { forkTrip } from '@/lib/trip-ops';
 import type { Stop, Trip, User } from '@/lib/types';
 
 import { californiaTrip } from './examples/california';
@@ -379,11 +381,80 @@ const baseTrips: Trip[] = [
 ];
 
 /** With TripFork's rough cost estimates on their stops (examples/estimates.ts). */
-export const seedTrips: Trip[] = baseTrips.map(withEstimates);
+const estimated: Trip[] = baseTrips.map(withEstimates);
+
+const publishedAs = (t: Trip, publishedAt: string, extra: Partial<Trip> = {}): Trip => ({ ...t, visibility: 'public', publishedAt, ...extra });
+const addTo = (t: Trip, dayId: string, s: Stop): Trip => ({
+  ...t,
+  days: t.days.map((d) => (d.id === dayId ? { ...d, stops: [...d.stops, s] } : d)),
+});
+
+/**
+ * Placeholder travelers' published forks of Alex's Lisbon trip, so the demo's
+ * fork tree has something to show: a fork, a fork of that fork, and a trip
+ * that took one of its days (src/lib/pieces.ts). Not Justin's trips.
+ */
+function demoForks(all: Trip[]): Trip[] {
+  const lisbon = all.find((t) => t.id === 't-lisbon-alex');
+  if (!lisbon) return [];
+  let maya = forkTrip(lisbon, 't-lisbon-maya', 'u-maya', {
+    title: 'Lisbon in two days',
+    startDate: '2026-09-03',
+    dropDayIds: ['la3'],
+    dropStopIds: ['la1b'],
+    authorName: 'Alex',
+  });
+  maya = addTo(maya, 'la2', stop({ id: 'lm2c', title: 'Pastéis de Belém', kind: 'food', location: { lat: 38.6975, lng: -9.2032 }, startTime: '12:00', tags: ['culinary'] }));
+  maya = publishedAs(maya, '2026-09-12', {
+    coverEmoji: '🥐',
+    forkNote: 'Tram 28 had a long line by ten, so we walked to Estrela instead. Your viewpoint order was spot on.',
+  });
+
+  let riley = forkTrip(maya, 't-lisbon-riley', 'u-riley', { title: 'Lisbon on a budget', startDate: '2026-10-15', authorName: 'Maya' });
+  riley = addTo(riley, 'la1', stop({ id: 'lr1d', title: 'Sunset at Cristo Rei', kind: 'place', location: { lat: 38.6787, lng: -9.1713 }, startTime: '19:00', tags: ['outdoors'] }));
+  riley = publishedAs(riley, '2026-10-25', { coverEmoji: '🌅', forkNote: 'Two days was right for us. Added Cristo Rei for sunset, worth the ferry.' });
+
+  const porto: Trip = {
+    id: 't-porto-priya',
+    title: 'Porto, plus a day in Lisbon',
+    destination: 'Porto, Portugal',
+    country: 'Portugal',
+    coverEmoji: '🍷',
+    startDate: '2026-06-20',
+    endDate: '2026-06-21',
+    visibility: 'private',
+    authorId: 'u-priya',
+    members: [{ userId: 'u-priya', role: 'owner' }],
+    days: [
+      {
+        id: 'pp1',
+        date: '2026-06-20',
+        title: 'Ribeira and the bridge',
+        stops: [
+          stop({ id: 'pp1a', title: 'Ribeira waterfront', kind: 'place', location: { lat: 41.1405, lng: -8.6132 }, startTime: '10:00', tags: ['history'] }),
+          stop({ id: 'pp1b', title: 'Walk across Dom Luís I Bridge', kind: 'place', location: { lat: 41.1399, lng: -8.6094 }, startTime: '12:00', tags: ['outdoors'] }),
+        ],
+      },
+      {
+        id: 'pp2',
+        date: '2026-06-21',
+        title: 'Port cellars',
+        stops: [stop({ id: 'pp2a', title: 'Port tasting in Gaia', kind: 'food', location: { lat: 41.1373, lng: -8.6125 }, startTime: '15:00', tags: ['culinary'] })],
+      },
+    ],
+    votes: [],
+    expenses: [],
+  };
+  const mixed = publishedAs(takeInto(porto, lisbon, 'Alex', { dayIds: ['la2'] }, { atEnd: true }, 'pp-la2'), '2026-07-02');
+  return [maya, riley, mixed];
+}
+
+export const seedTrips: Trip[] = [...estimated, ...demoForks(estimated)];
 
 export const seedForkCounts: Record<string, number> = {
   't-kyoto': 42,
   't-lisbon-alex': 18,
+  't-lisbon-maya': 3,
   't-oktoberfest': 35,
   't-primavera': 9,
 };

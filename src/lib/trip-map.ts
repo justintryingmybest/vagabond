@@ -2,6 +2,7 @@
  * What goes on a trip's single map: each day's stops in that day's color.
  * Pure, so web and iOS draw the same thing.
  */
+import { asItHappened } from './outcome.ts';
 import type { Stop, Trip } from './types.ts';
 
 /** One color per day, repeating after eight. Picked to read on the map and next to each other. */
@@ -28,7 +29,8 @@ export function mapDays(trip: Trip): MapDay[] {
     dayId: d.id,
     index,
     color: dayColor(index),
-    stops: d.stops.map((stop, i) => ({ stop, n: i + 1 })).filter((s) => onlyFlights || s.stop.kind !== 'flight'),
+    // Swapped stops are pinned where the travelers really went (src/lib/outcome.ts).
+    stops: d.stops.map((stop, i) => ({ stop: asItHappened(stop), n: i + 1 })).filter((s) => onlyFlights || s.stop.kind !== 'flight'),
   }));
 }
 

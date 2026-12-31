@@ -137,6 +137,8 @@ export function stopPrice(trip: Trip, s: Stop, view: PriceView): StopPrice | und
   }
   const shared = cleanCost(s.paid);
   if (shared) return { cost: perPerson(shared, 1), source: 'paid' };
+  // Skipped or swapped on the trip (src/lib/outcome.ts): the estimate was for something they didn't do.
+  if (s.outcome && s.outcome.status !== 'done') return undefined;
   const est = cleanCost(s.cost);
   if (est) return { cost: perPerson(est, travelerCount(trip, view)), source: 'estimate' };
   // A listed price on something not booked yet (a tour's ticket) is private like any booking, but a fine estimate for members.
@@ -328,7 +330,10 @@ export function walkKm(stops: Stop[]): number {
 }
 
 export function tripFit(trip: Trip, view: PriceView, travel?: (dayIndex: number) => CostEstimate | undefined): TripFit {
-  const days = trip.days.filter((d) => d.stops.some((s) => DOING.includes(s.kind)));
+  // Pace and walking as the trip really went: stops the travelers skipped don't count.
+  const days = trip.days
+    .map((d) => ({ ...d, stops: d.stops.filter((s) => s.outcome?.status !== 'skipped') }))
+    .filter((d) => d.stops.some((s) => DOING.includes(s.kind)));
   const n = Math.max(1, days.length);
   const doing = days.reduce((k, d) => k + d.stops.filter((s) => DOING.includes(s.kind)).length, 0) / n;
   const walk = days.reduce((k, d) => k + walkKm(d.stops), 0) / n;

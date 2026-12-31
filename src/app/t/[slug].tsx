@@ -11,8 +11,10 @@ import { DayCostText, StopMeta, TripFitCard } from '@/components/price-ui';
 import { ReportTrip } from '@/components/report-trip';
 import { Blurb, TravelerReview } from '@/components/review-ui';
 import { TravelerRow } from '@/components/social-ui';
+import { ForkTree, MixedFromLine, PieceCreditLine, TakeLink } from '@/components/pieces-ui';
 import { TripCover } from '@/components/trip-card';
 import { TravelLine } from '@/components/travel-ui';
+import { OutcomePill } from '@/components/today-ui';
 import { TripQuestions } from '@/components/trip-questions';
 import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
@@ -20,9 +22,11 @@ import { Radius, Spacing } from '@/constants/theme';
 import { usePublicTrip } from '@/data/public-trip';
 import { useTrips } from '@/data/trip-store';
 import { photoSrc } from '@/lib/photos';
+import { canTakeStop } from '@/lib/pieces';
 import { dayCost, pricedLegs, stopFacts, travelCosts, tripFit } from '@/lib/prices';
 import { recapStats, showsPageRecap } from '@/lib/recap';
 import { reviewCounts } from '@/lib/review';
+import { asItHappened } from '@/lib/outcome';
 import { linkHost, safeUrl } from '@/lib/safe-url';
 import { photoUploadsBase, siteUrl } from '@/lib/supabase-config';
 import { tripLegs } from '@/lib/travel';
@@ -90,6 +94,7 @@ function PublicTripPage({
       <Stack.Screen options={{ title: trip.destination }} />
 
       {isOwner ? null : <TravelerRow trip={trip} author={author} />}
+      <MixedFromLine trip={trip} />
 
       <View style={styles.pills}>
         <Pill tone="tint" label={forks === 0 ? 'New, fork it first' : forks === 1 ? 'Forked once' : `Forked ${forks} times`} />
@@ -105,6 +110,9 @@ function PublicTripPage({
         {/* With a recap, its own prompt holds the fork button. */}
         {!recap || isMember ? (
           <Button label="Fork this trip" onPress={() => router.push({ pathname: '/fork/[id]', params: { id: slug } })} />
+        ) : null}
+        {!isMember ? (
+          <Button variant="secondary" label="Take some days" onPress={() => router.push({ pathname: '/take/[id]', params: { id: slug } })} />
         ) : null}
         {isOwner && !recap ? (
           <Button
@@ -151,7 +159,8 @@ function PublicTripPage({
             </View>
           )}
           <Card>
-            {day.originBlurb && trip.origin ? <Blurb text={day.originBlurb} by={trip.origin.authorName} origin /> : null}
+            {day.from ? <PieceCreditLine from={day.from} what="Day from" /> : null}
+            {day.originBlurb && (day.from || trip.origin) ? <Blurb text={day.originBlurb} by={day.from?.authorName ?? trip.origin!.authorName} origin /> : null}
             <Blurb text={day.blurb} by={author.name} />
             {day.stops.map((s) => {
               const leg = legs[i]?.find((l) => l.toId === s.id);
@@ -159,14 +168,18 @@ function PublicTripPage({
                 <View key={s.id}>
                   {leg ? <TravelLine leg={leg} /> : null}
                   <View ref={nav.stopNode(s.id)} style={[styles.flashFrame, nav.flash === s.id && { borderColor: theme.tint }]}>
-                    <PublicStop trip={trip} stop={s} leg={leg} by={author.name} originBy={trip.origin?.authorName} />
+                    <PublicStop trip={trip} stop={s} leg={leg} by={author.name} originBy={s.from?.authorName ?? trip.origin?.authorName} />
                   </View>
+                  {s.from && s.from.tripId !== day.from?.tripId ? <View style={styles.indent}><PieceCreditLine from={s.from} /></View> : null}
+                  {!isMember && canTakeStop(s) ? <View style={styles.indent}><TakeLink trip={trip} stopId={s.id} /></View> : null}
                 </View>
               );
             })}
+            {!isMember && day.stops.some(canTakeStop) ? <View style={styles.dayTake}><TakeLink trip={trip} dayId={day.id} /></View> : null}
           </Card>
         </View>
       ))}
+      <ForkTree trip={trip} forks={forks} authorName={author.name} />
       <TripQuestions tripId={trip.id} travelerName={author.name} />
       {!isOwner && !isMember ? <ReportTrip tripId={trip.id} /> : null}
     </Screen>
@@ -183,7 +196,18 @@ function PublicStop({ trip, stop: s, leg, by, originBy }: { trip: Trip; stop: St
           {s.startTime ?? ''}
         </ThemedText>
         <View style={styles.flex}>
-          <ThemedText type="small">{s.title}</ThemedText>
+          <ThemedText type="small" style={s.outcome?.status === 'skipped' ? styles.struck : undefined}>
+            {asItHappened(s).title}
+          </ThemedText>
+          {/* What really happened, when it wasn't the plan. */}
+          {s.outcome && s.outcome.status !== 'done' ? (
+            <View style={styles.outcome}>
+              <OutcomePill stop={s} />
+              {s.outcome.status === 'swapped' ? (
+                <ThemedText type="small" themeColor="textSecondary">{`Planned: ${s.title}`}</ThemedText>
+              ) : null}
+            </View>
+          ) : null}
           <StopMeta facts={stopFacts(trip, s, 'public', leg)} paidBy={by} />
           {s.notes ? (
             <ThemedText type="small" themeColor="textSecondary">
@@ -227,5 +251,9 @@ const styles = StyleSheet.create({
   flashFrame: { borderWidth: 2, borderColor: 'transparent', borderRadius: Radius.md + 2, margin: -2 },
   stop: { flexDirection: 'row', gap: Spacing.two },
   time: { width: 52 },
+  indent: { paddingLeft: 60 },
+  dayTake: { marginTop: Spacing.two },
   flex: { flex: 1 },
+  struck: { textDecorationLine: 'line-through' },
+  outcome: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two, marginVertical: 2 },
 });

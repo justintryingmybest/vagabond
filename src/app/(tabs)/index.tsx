@@ -5,11 +5,13 @@ import { Hero } from '@/components/hero';
 import { Screen } from '@/components/screen';
 import { WantToGo } from '@/components/social-lists';
 import { ThemedText } from '@/components/themed-text';
+import { TodayEntry } from '@/components/today-entry';
 import { TripCard } from '@/components/trip-card';
 import { SectionTitle } from '@/components/ui';
 import { useAuth } from '@/data/auth';
 import { isSampleTrip, useTrips } from '@/data/trip-store';
 import { sortDrafts } from '@/lib/draft';
+import { localToday, tripPhase } from '@/lib/outcome';
 
 /** Whether the app was opened at its home page, read once when it starts. */
 const openedAtHome = typeof window === 'undefined' || !window.location?.pathname || window.location.pathname === '/';
@@ -23,6 +25,9 @@ export default function TripsScreen() {
   const mine = all.filter((t) => !samples.includes(t));
   const [latest, ...drafts] = sortDrafts(mine);
   const past = mine.filter((t) => t.publishedAt);
+  // A trip that's happening today gets a way straight into its Today view.
+  const today = localToday();
+  const onNow = mine.find((t) => tripPhase(t, today).phase === 'during');
   const auth = useAuth();
   // A first-time visitor opening tripfork.app starts on Discover, among real trips, rather than on
   // the demo's sample plans. Only once per visit, and not for visitors who've made trips of their own.
@@ -34,6 +39,7 @@ export default function TripsScreen() {
 
   return (
     <Screen title="Trips">
+      {onNow ? <TodayEntry trip={onNow} compact /> : null}
       <Hero
         eyebrow="Where to next?"
         title="Plan it together. Share it after."

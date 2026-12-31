@@ -13,8 +13,11 @@ import { CostEditor, DayCostText, StopMeta, TripFitCard } from '@/components/pri
 import { ReportTrip } from '@/components/report-trip';
 import { TripQuestions } from '@/components/trip-questions';
 import { Blurb, BlurbEditor, ReviewEditor, TravelerReview, type PhotoMode } from '@/components/review-ui';
+import { ForkNoteCard, ForkTree, MixedFromLine, PieceCreditLine, TakeLink } from '@/components/pieces-ui';
 import { TripCover } from '@/components/trip-card';
 import { TravelLine, DayTravelSummary } from '@/components/travel-ui';
+import { TodayEntry } from '@/components/today-entry';
+import { OutcomePill } from '@/components/today-ui';
 import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
@@ -27,6 +30,7 @@ import { skyLabel, toF, type DailyWeather } from '@/integrations/weather';
 import { canUploadPhotos } from '@/lib/photo-upload';
 import { balances, expensesFromBookings, formatMoney, settleUp } from '@/lib/costs';
 import { centroid } from '@/lib/geo';
+import { canTakeStop } from '@/lib/pieces';
 import { dayCost, pricedLegs, stopFacts, travelCosts, tripCurrency, tripFit, type PriceView } from '@/lib/prices';
 import { showsPageRecap } from '@/lib/recap';
 import { REVIEW_NOTE_MAX, TRIP_BLURB_MAX } from '@/lib/review';
@@ -96,6 +100,7 @@ function TripPage({ trip, note }: { trip: Trip; note?: string }) {
           <AuthorName trip={source} />
         </View>
       ) : null}
+      <MixedFromLine trip={trip} />
 
       {trip.publishedAt && !isMember ? <TravelerRow trip={trip} /> : null}
       {note ? (
@@ -112,6 +117,8 @@ function TripPage({ trip, note }: { trip: Trip; note?: string }) {
         />
       ) : null}
 
+      {isMember ? <TodayEntry trip={trip} /> : null}
+
       {recap ? <TripRecap trip={trip} handle={authorHandle} role={isOwner ? 'owner' : isMember ? 'member' : 'visitor'} /> : null}
 
       <View style={styles.actions}>
@@ -121,6 +128,13 @@ function TripPage({ trip, note }: { trip: Trip; note?: string }) {
             onPress={() => {
               router.push({ pathname: '/fork/[id]', params: { id: trip.slug ?? trip.id } });
             }}
+          />
+        ) : null}
+        {trip.publishedAt && !isMember ? (
+          <Button
+            variant="secondary"
+            label="Take some days"
+            onPress={() => router.push({ pathname: '/take/[id]', params: { id: trip.slug ?? trip.id } })}
           />
         ) : null}
         {(store.cloud || auth.cloudAvailable) && canEdit ? (
@@ -191,6 +205,9 @@ function TripPage({ trip, note }: { trip: Trip; note?: string }) {
       </View>
 
       <TripNotes trip={trip} canEdit={canEdit} />
+      {canEdit && trip.forkedFromId ? (
+        <ForkNoteCard trip={trip} toName={trip.origin?.authorName ?? (source ? store.userName(source.authorId) : 'the original traveler')} />
+      ) : null}
 
       <TripFitCard
         title={isMember ? 'Cost and pace' : 'Is this trip for me?'}
@@ -205,6 +222,7 @@ function TripPage({ trip, note }: { trip: Trip; note?: string }) {
 
       {trip.votes.length > 0 ? <Votes trip={trip} interactive={isMember} /> : null}
       {isMember && trip.members.length > 1 ? <Costs trip={trip} /> : null}
+      <ForkTree trip={trip} forks={store.forkCounts[trip.id] ?? 0} authorName={store.userName(trip.authorId)} />
       {trip.publishedAt && trip.visibility === 'public' ? (
         <TripQuestions tripId={trip.id} travelerName={store.userName(trip.authorId)} />
       ) : null}
@@ -293,6 +311,8 @@ function Itinerary({
             Day {i + 1} · {day.title ?? day.date}
           </SectionTitle>
           <DayCostText total={dayCost(trip, i, view, [travel(i)])} />
+          {day.from ? <PieceCreditLine from={day.from} what="Day from" /> : null}
+          {!interactive && trip.publishedAt && day.stops.some(canTakeStop) ? <TakeLink trip={trip} dayId={day.id} /> : null}
           {nav.wide || !nav.onMap(day.id) ? null : (
             <View style={styles.mapLink}>
               <View style={[styles.dayDot, { backgroundColor: dayColor(i) }]} />
@@ -315,7 +335,7 @@ function Itinerary({
                   <View
                     ref={nav.stopNode(s.id)}
                     style={[styles.flashFrame, nav.flash === s.id && { borderColor: theme.tint }]}>
-                    <StopRow trip={trip} stop={s} leg={leg} index={n + 1} interactive={interactive} canRate={canRate} />
+                    <StopRow trip={trip} stop={s} leg={leg} index={n + 1} interactive={interactive} canRate={canRate} dayCredited={s.from?.tripId === day.from?.tripId} />
                   </View>
                 </View>
               );
@@ -351,6 +371,7 @@ function StopRow({
   index,
   interactive,
   canRate,
+  dayCredited,
 }: {
   trip: Trip;
   stop: Stop;
@@ -359,6 +380,8 @@ function StopRow({
   index: number;
   interactive: boolean;
   canRate: boolean;
+  /** Its day already says which trip it came from. */
+  dayCredited?: boolean;
 }) {
   const store = useTrips();
   const auth = useAuth();
@@ -438,9 +461,14 @@ function StopRow({
       ) : (
         <TravelerReview review={stop.review} by={store.userName(trip.authorId)} stopTitle={stop.title} />
       )}
-      {trip.origin ? <TravelerReview review={stop.originReview} by={trip.origin.authorName} stopTitle={stop.title} origin /> : null}
+      {stop.from || trip.origin ? (
+        <TravelerReview review={stop.originReview} by={stop.from?.authorName ?? trip.origin!.authorName} stopTitle={stop.title} origin />
+      ) : null}
+      {stop.from && !dayCredited ? <PieceCreditLine from={stop.from} /> : null}
+      {!interactive && trip.publishedAt && canTakeStop(stop) ? <TakeLink trip={trip} stopId={stop.id} /> : null}
 
       <View style={styles.pills}>
+        <OutcomePill stop={stop} />
         {stop.suggested ? <Pill tone="neutral" label="✨ Suggested by TripFork" /> : null}
         {b.status === 'to_book' ? (
           <Pill tone="warning" label={owner ? `${owner} to book` : 'Needs booking'} />
@@ -549,7 +577,7 @@ function DayNotes({ trip, dayId, canEdit }: { trip: Trip; dayId: string; canEdit
   if (!day.blurb && !day.originBlurb && !canEdit) return null;
   return (
     <View style={[styles.stop, styles.dayNotes]}>
-      {day.originBlurb && trip.origin ? <Blurb text={day.originBlurb} by={trip.origin.authorName} origin /> : null}
+      {day.originBlurb && (day.from || trip.origin) ? <Blurb text={day.originBlurb} by={day.from?.authorName ?? trip.origin!.authorName} origin /> : null}
       {editing ? (
         <BlurbEditor
           value={day.blurb}
