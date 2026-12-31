@@ -172,8 +172,9 @@ function MonthCalendar({
   isDisabled: (date: string) => boolean;
 }) {
   const theme = useTheme();
-  const [month, setMonth] = useState(initialMonth);
   const thisMonth = monthOf(todayIso());
+  // A past date (e.g. the original trip's) opens on this month, since past days can't be picked.
+  const [month, setMonth] = useState(initialMonth < thisMonth ? thisMonth : initialMonth);
   const end = range.end ?? range.start;
 
   return (
