@@ -753,7 +753,7 @@ export default function PlanScreen() {
         }}
       />
       <ThemedText type="small" themeColor="textSecondary" style={styles.budgetNote}>
-        {budgetSign(budget)} {BUDGET_NAME[budget].toLowerCase()}: about {budgetRange(budget)}, not counting flights.
+        {budgetSign(budget)} {BUDGET_NAME[budget].toLowerCase()}: {budgetRange(budget)}, not counting flights.
       </ThemedText>
 
       <View style={styles.cta}>
