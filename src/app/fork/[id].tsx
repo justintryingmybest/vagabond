@@ -4,19 +4,22 @@
  * their account when they sign up.
  */
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { FlightEditor } from '@/components/flight-editor';
+import { LengthSlider } from '@/components/length-slider';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card, SectionTitle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { usePublicTrip } from '@/data/public-trip';
+import { cityFor, samplePlacesNear } from '@/integrations/sample/build';
 import { useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { anchorEmoji, anchorLabel, anchorWarnings, eventDate } from '@/lib/anchor';
 import { isIsoDate } from '@/lib/dates';
+import { extend, extendAfter, lengthCap } from '@/lib/extend';
 import { checkFlight, flightJourneys, flightStop, tripCenter, type MyFlight } from '@/lib/flights';
 import { Blurb } from '@/components/review-ui';
 import { condense, reviewCounts, starText, takeOf, verdictLabel, type CondensePlan } from '@/lib/review';
@@ -120,13 +123,35 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
     });
   const addFlight = () =>
     setMine((m) => [...m, { key: uuid(), dayId: dayChoices[0]?.id ?? trip.days[0].id, from: '', to: '' }]);
-  // "Short on time?": a suggested shorter version, made from the travelers' ratings.
+  // Trip length: shorter keeps the travelers' must dos (condense), longer adds suggested days (extend).
   const [suggested, setSuggested] = useState<{ length: number; plan: CondensePlan } | null>(null);
+  const [extra, setExtra] = useState(0);
   const eventDayId = keeping ? trip.days.find((d) => d.date === anchor!.date)?.id : undefined;
   const lockedDayIds = [...(eventDayId ? [eventDayId] : []), ...flightDays];
   const counts = useMemo(() => reviewCounts(trip), [trip]);
   const minDays = condense(trip, { days: 1, lockedDayIds }).days;
-  const lengths = Array.from({ length: Math.max(0, trip.days.length - minDays) }, (_, i) => minDays + i);
+  const maxDays = lengthCap(trip.days.length);
+  // Where extra days go and what fills them. Sample city guides for now; open days where there's no guide.
+  const host = useMemo(() => extendAfter(trip, (at) => cityFor(at)?.name), [trip]);
+  const extension = useMemo(() => {
+    if (!extra || !host) return undefined;
+    const candidates = host.place && host.at ? samplePlacesNear(host.at) : [];
+    return extend(trip, { extra, afterDayId: host.dayId, candidates });
+  }, [trip, host, extra]);
+  const insertDays = (extension?.days ?? []).map((x) => ({
+    ...x,
+    day: { ...x.day, stops: x.day.stops.filter((st) => !dropped.has(st.id)) },
+  }));
+  const sliderValue = suggested ? suggested.length : trip.days.length + extra;
+  const setLength = (n: number) => {
+    if (n < trip.days.length) {
+      setExtra(0);
+      applyLength(n);
+    } else {
+      if (suggested) applyLength(null);
+      setExtra(n - trip.days.length);
+    }
+  };
   /** Swap the last suggestion's skips for a new one, leaving the traveler's own choices alone. */
   const applyLength = (length: number | null) => {
     const prev = suggested?.plan;
@@ -144,11 +169,12 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
     setSuggested(length && plan ? { length, plan } : null);
   };
   const dayLabel = (id: string) => `Day ${trip.days.findIndex((d) => d.id === id) + 1}`;
-  const dayCount = Math.max(1, trip.days.length - skippedDays.length);
   const kept = trip.days
     .filter((d) => !skippedDays.includes(d.id))
     .reduce((n, d) => n + d.stops.filter((s) => !isDropped(s.id, s.anchorId) && !replaced.has(s.id)).length, 0);
   const total = trip.days.reduce((n, d) => n + d.stops.length, 0);
+  const addedTotal = (extension?.days ?? []).reduce((n, x) => n + x.day.stops.length, 0);
+  const addedKept = insertDays.reduce((n, x) => n + x.day.stops.length, 0);
   const inputStyle = [styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.background }];
 
   /** Your flights as stops for the copy, each replacing the author's journey it stands in for. */
@@ -172,6 +198,7 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
     dropStopIds: [...dropped],
     dropDayIds: skippedDays,
     authorName,
+    ...(insertDays.length ? { insertDays } : {}),
     ...(anchor ? (keepAnchor ? { anchorDate, anchorTitle } : { dropAnchor: true }) : {}),
   };
   const datesOk = keeping ? isIsoDate(anchorDate) : isIsoDate(startDate);
@@ -279,56 +306,69 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
         </>
       ) : null}
 
-      {lengths.length ? (
-        <>
-          <SectionTitle>Short on time?</SectionTitle>
-          <Card>
-            <ThemedText type="small" themeColor="textSecondary">
-              {counts.rated
-                ? `Pick a length. We keep ${authorName}’s must dos and leave out the stops ${authorName} marked “skip if short on time” first.`
-                : `Pick a length. ${authorName} hasn’t rated these stops yet, so we keep the fullest days.`}
+      <SectionTitle>How many days?</SectionTitle>
+      <Card>
+        <LengthSlider min={minDays} original={trip.days.length} max={maxDays} value={sliderValue} onChange={setLength} />
+        {sliderValue === trip.days.length ? (
+          <ThemedText type="small" themeColor="textSecondary">
+            {counts.rated
+              ? `Slide left for less time: we keep ${authorName}’s must dos and leave out the stops ${authorName} marked “skip if short on time” first. Slide right for more: we add days with suggestions.`
+              : `Slide left for less time: ${authorName} hasn’t rated these stops yet, so we keep the fullest days. Slide right for more: we add days with suggestions.`}
+          </ThemedText>
+        ) : null}
+        {suggested ? (
+          <>
+            <ThemedText type="small">
+              {[
+                suggested.plan.dropDayIds.length ? `Skips ${suggested.plan.dropDayIds.map(dayLabel).join(', ')}.` : '',
+                counts.must ? `Keeps ${counts.must - suggested.plan.missedMustDos.length} of ${counts.must} must dos.` : '',
+                suggested.plan.dropStopIds.length
+                  ? `Leaves out ${suggested.plan.dropStopIds.length} skippable stop${suggested.plan.dropStopIds.length > 1 ? 's' : ''} on the days you keep.`
+                  : '',
+                'Change anything below.',
+              ]
+                .filter(Boolean)
+                .join(' ')}
             </ThemedText>
-            <View style={styles.choices}>
-              {lengths.map((n) => (
-                <Choice key={n} label={`${n} day${n > 1 ? 's' : ''}`} on={suggested?.length === n} onPress={() => applyLength(n)} />
-              ))}
-              <Choice label={`All ${trip.days.length}`} on={!suggested} onPress={() => applyLength(null)} />
-            </View>
-            {suggested ? (
-              <>
-                <ThemedText type="small">
-                  {[
-                    suggested.plan.dropDayIds.length ? `Skips ${suggested.plan.dropDayIds.map(dayLabel).join(', ')}.` : '',
-                    counts.must ? `Keeps ${counts.must - suggested.plan.missedMustDos.length} of ${counts.must} must dos.` : '',
-                    suggested.plan.dropStopIds.length
-                      ? `Leaves out ${suggested.plan.dropStopIds.length} skippable stop${suggested.plan.dropStopIds.length > 1 ? 's' : ''} on the days you keep.`
-                      : '',
-                    'Change anything below.',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                </ThemedText>
-                {suggested.plan.missedMustDos.length ? (
-                  <ThemedText type="small" style={{ color: theme.warning }}>
-                    {`⚠️ Too short for every must do. Left out: ${suggested.plan.missedMustDos.map((m) => m.title).join(', ')}.`}
-                  </ThemedText>
-                ) : null}
-                {suggested.plan.travelToCheck.length ? (
-                  <ThemedText type="small" themeColor="textSecondary">
-                    {`Check how you get around and where you sleep: the skipped days had ${suggested.plan.travelToCheck.map((m) => m.title).join(', ')}.`}
-                  </ThemedText>
-                ) : null}
-              </>
-            ) : null}
-            {lockedDayIds.length ? (
-              <ThemedText type="small" themeColor="textSecondary">
-                {[eventDayId ? 'the event day' : '', flightDays.size ? 'days your flights are on' : ''].filter(Boolean).join(' and ').replace(/^./, (c) => c.toUpperCase()) +
-                  ', the first day and the last day always stay.'}
+            {suggested.plan.missedMustDos.length ? (
+              <ThemedText type="small" style={{ color: theme.warning }}>
+                {`⚠️ Too short for every must do. Left out: ${suggested.plan.missedMustDos.map((m) => m.title).join(', ')}.`}
               </ThemedText>
             ) : null}
-          </Card>
-        </>
-      ) : null}
+            {suggested.plan.travelToCheck.length ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                {`Check how you get around and where you sleep: the skipped days had ${suggested.plan.travelToCheck.map((m) => m.title).join(', ')}.`}
+              </ThemedText>
+            ) : null}
+          </>
+        ) : null}
+        {lockedDayIds.length && sliderValue <= trip.days.length ? (
+          <ThemedText type="small" themeColor="textSecondary">
+            {[eventDayId ? 'the event day' : '', flightDays.size ? 'days your flights are on' : ''].filter(Boolean).join(' and ').replace(/^./, (c) => c.toUpperCase()) +
+              ', the first day and the last day always stay.'}
+          </ThemedText>
+        ) : null}
+        {extension ? (
+          <>
+            <ThemedText type="small">
+              {[
+                `Adds ${extension.days.length} day${extension.days.length > 1 ? 's' : ''} after ${dayLabel(extension.afterDayId)}${host?.place ? ` in ${host.place}` : ''}.`,
+                extension.filled
+                  ? `${extension.filled === extension.days.length ? 'Each has' : `${extension.filled} have`} suggested stops picked for this trip’s interests, marked ✨ so they’re not mistaken for ${authorName}’s picks. Untick any you don’t want.`
+                  : '',
+                extension.filled < extension.days.length
+                  ? `${extension.filled ? 'The rest are' : 'They’re'} open days: we don’t have good suggestions ${host?.place ? 'left ' : ''}for this area yet, so they’re yours to plan.`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            </ThemedText>
+            {extension.filled ? <ThemedText type="small" themeColor="textSecondary">
+              Suggestions are sample places for now. Real ones arrive when Google and Viator are connected.
+            </ThemedText> : null}
+          </>
+        ) : null}
+      </Card>
 
       <SectionTitle>Flights</SectionTitle>
       <ThemedText type="small" themeColor="textSecondary" style={styles.gapBottom}>
@@ -411,9 +451,10 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
         <TextAction label="+ Add a flight" onPress={addFlight} />
       </View>
 
-      <SectionTitle>{`Stops · keeping ${kept} of ${total}`}</SectionTitle>
+      <SectionTitle>{`Stops · keeping ${kept + addedKept} of ${total + addedTotal}`}</SectionTitle>
       {trip.days.map((day, i) => (
-        <Card key={day.id} style={styles.day}>
+        <Fragment key={day.id}>
+        <Card style={styles.day}>
           <View style={styles.dayHead}>
             <ThemedText type="smallBold" themeColor="textSecondary" style={styles.flex}>{`Day ${i + 1}${day.title ? ` · ${day.title}` : ''}`}</ThemedText>
             {isEventDay(day.date) ? (
@@ -462,6 +503,52 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
             );
           })}
         </Card>
+        {extension && extension.afterDayId === day.id
+          ? extension.days.map((x, n) => (
+              <Card key={x.day.id} style={[styles.day, styles.added, { borderColor: theme.tint }]}>
+                <ThemedText type="smallBold" themeColor="textSecondary">
+                  {`Extra day ${extension.days.length > 1 ? `${n + 1} ` : ''}· ${x.day.stops.length ? '✨ Suggested' : 'Open day'}`}
+                </ThemedText>
+                {x.day.stops.length ? null : (
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Free time to plan your own way. Add stops after you create the trip.
+                  </ThemedText>
+                )}
+                {x.day.stops.map((s) => {
+                  const keep = !dropped.has(s.id);
+                  return (
+                    <Pressable
+                      key={s.id}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: keep }}
+                      accessibilityLabel={`${s.title}, suggested`}
+                      onPress={() => toggle(s.id)}
+                      style={styles.stop}>
+                      <View
+                        style={[
+                          styles.check,
+                          { borderColor: keep ? theme.tint : theme.border, backgroundColor: keep ? theme.tint : 'transparent' },
+                        ]}>
+                        {keep ? <ThemedText style={styles.tick}>✓</ThemedText> : null}
+                      </View>
+                      <View style={styles.flex}>
+                        <ThemedText type="small" themeColor={keep ? 'text' : 'textSecondary'}>
+                          {s.title}
+                        </ThemedText>
+                        <ThemedText type="small" themeColor="textSecondary">
+                          {['✨ Suggested by TripFork', s.startTime, ...s.tags].filter(Boolean).join(' · ')}
+                        </ThemedText>
+                      </View>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {keep ? 'Keep' : 'Skip'}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </Card>
+            ))
+          : null}
+        </Fragment>
       ))}
 
       {error ? (
@@ -544,5 +631,6 @@ const styles = StyleSheet.create({
   gapBottom: { marginBottom: Spacing.two },
   rowActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three, marginTop: Spacing.one },
   struck: { textDecorationLine: 'line-through' },
+  added: { borderWidth: 1.5, borderStyle: 'dashed' },
   italic: { fontStyle: 'italic' },
 });
