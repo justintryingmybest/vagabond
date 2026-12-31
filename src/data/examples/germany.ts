@@ -44,7 +44,7 @@ export const germanyTrip: Trip = {
   event: { name: 'Oktoberfest', kind: 'festival', when: 'Late September to early October' },
   authorId: JUSTIN,
   members: [{ userId: JUSTIN, role: 'owner' }],
-  blurb: 'Almost all by train, with Munich as the base for the castles and Oktoberfest. Book castle tickets ahead.',
+  blurb: 'Trains between cities, with Munich as the base for Oktoberfest and a guided castles day trip that took care of tickets and transport.',
   days: [
     {
       id: 'de1',
@@ -160,25 +160,25 @@ export const germanyTrip: Trip = {
     },
     {
       id: 'de7',
-      blurb: 'A long day. A tour or an early train makes it much easier.',
+      blurb: 'A guided day trip from Munich. The guide handled entry tickets and transport, so there were no trains to sort out. Expect a long day.',
       date: '2024-10-02',
       title: 'Castles day trip',
       stops: [
         stop({
           id: 'de7a',
-          review: { stars: 4, verdict: 'skippable', note: 'Beautiful gardens, but it\'s the one to drop if the day is tight.' },
+          review: { stars: 4, verdict: 'skippable', note: 'Beautiful gardens. The one to drop if you\'d rather do Neuschwanstein on its own.' },
           title: 'Linderhof Palace',
           kind: 'excursion',
           location: P.linderhof,
           startTime: '09:30',
           tags: ['history'],
-          notes: 'Day trip from Munich, usually paired with Neuschwanstein.',
+          notes: 'Guided day trip from Munich, paired with Neuschwanstein.',
           photos: [photo('linderhof')],
           booking: eur('CAS1', 'Sample castles day tour', 80),
         }),
         stop({
           id: 'de7b',
-          review: { stars: 5, verdict: 'must', note: 'Book timed tickets ahead and walk up to Marienbrücke for the view.' },
+          review: { stars: 5, verdict: 'must', note: 'We went with a guided day trip. Our guide was very knowledgeable and got us entry tickets to everything. The walking isn\'t hard, but expect a long day.' },
           title: 'Neuschwanstein Castle',
           kind: 'place',
           location: P.neuschwanstein,
@@ -232,7 +232,7 @@ export const germanyTrip: Trip = {
         stop({ id: 'de10a', title: 'Brunch with friends', kind: 'food', location: P.roemer, startTime: '11:00', tags: ['culinary'] }),
         stop({
           id: 'de10b',
-          review: { stars: 5, verdict: 'must', note: 'Great atmosphere. Check the fixture date before you book.' },
+          review: { stars: 5, verdict: 'must', note: 'Check the fixture date before you book.' },
           title: 'Eintracht Frankfurt vs Bayern München',
           kind: 'excursion',
           location: P.stadium,
