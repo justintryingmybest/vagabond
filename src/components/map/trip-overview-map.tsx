@@ -89,16 +89,22 @@ export function useTripMapNav(trip: Trip) {
       setDay(id);
       scrollTo(map.current);
     },
-    dayRef: useCallback((id: string) => (node: ViewRef | null) => {
+    dayNode: useCallback((id: string) => (node: ViewRef | null) => {
       if (node) days.current.set(id, node);
       else days.current.delete(id);
     }, []),
-    stopRef: useCallback((id: string) => (node: ViewRef | null) => {
+    stopNode: useCallback((id: string) => (node: ViewRef | null) => {
       if (node) stops.current.set(id, node);
       else stops.current.delete(id);
     }, []),
-    mapRef: map,
-    scroller,
+    /** Ref for the map's box, so "See on map" can scroll back to it. */
+    mapNode: useCallback((node: ViewRef | null) => {
+      map.current = node;
+    }, []),
+    /** The map hands over the page's scroller, which lives below where this hook runs. */
+    setScroller: useCallback((fn: ReturnType<typeof useScrollTo>) => {
+      scroller.current = fn;
+    }, []),
     /** Whether a day has anything on the map (a day of only flights doesn't). */
     onMap: (dayId: string) => pinnedDays.has(dayId),
   };
@@ -117,7 +123,8 @@ export function TripOverviewMap({
   height?: number;
 }) {
   const scrollTo = useScrollTo();
-  nav.scroller.current = scrollTo;
+  const { setScroller, mapNode, pickDay, wide } = nav;
+  useEffect(() => setScroller(scrollTo), [setScroller, scrollTo]);
   const days = useMemo(() => mapDays(trip), [trip]);
   const selected = nav.day;
   const { pickStop } = nav;
@@ -162,17 +169,17 @@ export function TripOverviewMap({
   const showChips = pinned.length > 1;
 
   return (
-    <View ref={nav.mapRef} style={styles.wrap}>
+    <View ref={mapNode} style={styles.wrap}>
       {showChips ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-          <Chip label="All days" active={selected === null} onPress={() => nav.pickDay(null)} />
+          <Chip label="All days" active={selected === null} onPress={() => pickDay(null)} />
           {pinned.map((d) => (
             <Chip
               key={d.dayId}
               label={`Day ${d.index + 1}`}
               color={d.color}
               active={selected === d.dayId}
-              onPress={() => nav.pickDay(selected === d.dayId && !nav.wide ? null : d.dayId)}
+              onPress={() => pickDay(selected === d.dayId && !wide ? null : d.dayId)}
             />
           ))}
         </ScrollView>

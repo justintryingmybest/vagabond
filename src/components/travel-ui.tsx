@@ -1,7 +1,12 @@
 /**
- * The slim line between two stops: how to get there, about how long, a rough
- * cost, what it takes, and a warning when the plan is too tight. Tap it for
- * other ways to go and directions in a maps app.
+ * The slim line between two stops. It holds only travel: how, about how
+ * long, and a rough cost when there is one. Must-knows (a tight connection,
+ * when to be at the airport or port) stay visible; everything else (leave-by,
+ * other ways to go, what to book, directions) is behind a tap.
+ *
+ * When the next stop is itself the journey (a ferry, a drive to the next
+ * town), its time and cost show on that stop instead (StopMeta), and this
+ * line only carries its must-knows.
  */
 import { useState } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
@@ -9,10 +14,10 @@ import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { formatCost } from '@/lib/prices';
 import { safeUrl } from '@/lib/safe-url';
 import {
   clock12,
-  formatCostEstimate,
   formatMinutes,
   MODE_ICON,
   MODE_LABEL,
@@ -23,15 +28,22 @@ import {
 } from '@/lib/travel';
 import type { TravelMode } from '@/lib/types';
 
+/** A leg's rough cost: per person, or for the whole group (a taxi, fuel). */
+function legCost(c: NonNullable<Leg['cost']>): string {
+  const amount = formatCost(c);
+  return amount === 'Free' ? amount : `≈ ${amount}${c.per === 'person' ? ' each' : ' total'}`;
+}
+
 function summary(leg: Leg): string {
   if (leg.covered) return `${MODE_ICON.other} Getting there is part of the guided trip`;
   const parts = [`${MODE_ICON[leg.mode]} ${modeLabel(leg)}`];
   if (leg.minutes) parts.push(`${leg.minutesFrom === 'traveler' ? '' : 'about '}${formatMinutes(leg.minutes)}`);
-  if (leg.cost) parts.push(formatCostEstimate(leg.cost));
-  const leave = toMin(leg.leaveBy);
-  if (leave !== undefined && leg.type === 'move') parts.push(`leave by ${clock12(leave)}`);
+  if (leg.cost) parts.push(legCost(leg.cost));
   return parts.join(' · ');
 }
+
+/** Needs that can't wait for a tap: when to be at the airport or port, a last-transit warning. */
+const mustKnow = (n: string) => /^(Be at|Late:)/.test(n);
 
 export function TravelLine({
   leg,
@@ -44,12 +56,19 @@ export function TravelLine({
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   const directions = safeUrl(leg.directions);
-  const canOpen = !leg.covered && (!!directions || (!!onPick && leg.options.length > 1));
-  const extra = [
+  const journey = leg.type === 'journey';
+  const leave = toMin(leg.leaveBy);
+  const visible = leg.needs.filter(mustKnow);
+  const hidden = [
     leg.fromLodging ? 'From where you’re staying' : '',
-    leg.alt ? `or ${MODE_LABEL[leg.alt.mode].toLowerCase()} about ${formatMinutes(leg.alt.minutes)}${leg.alt.cost ? `, ${formatCostEstimate(leg.alt.cost)}` : ''}` : '',
-    ...leg.needs,
+    leave !== undefined && !journey ? `Leave by ${clock12(leave)}` : '',
+    leg.alt ? `Or ${MODE_LABEL[leg.alt.mode].toLowerCase()}, about ${formatMinutes(leg.alt.minutes)}${leg.alt.cost ? `, ${legCost(leg.alt.cost)}` : ''}` : '',
+    ...leg.needs.filter((n) => !mustKnow(n)),
   ].filter(Boolean);
+  const canOpen = !leg.covered && (!!directions || hidden.length > 0 || (!!onPick && leg.options.length > 1));
+  // A journey's own time and cost are on its stop: here only what must be known before it.
+  const headline = journey ? visible.shift() : summary(leg);
+  if (journey && !headline && !leg.warning && !leg.farWarning) return null;
 
   return (
     <View style={styles.wrap}>
@@ -57,18 +76,18 @@ export function TravelLine({
       <View style={styles.body}>
         <Pressable
           accessibilityRole={canOpen ? 'button' : undefined}
-          accessibilityLabel={`${summary(leg)}. ${canOpen ? (open ? 'Hide options' : 'Show options and directions') : ''}`}
+          accessibilityLabel={`${headline ?? summary(leg)}. ${canOpen ? (open ? 'Hide details' : 'Show details and directions') : ''}`}
           disabled={!canOpen}
           onPress={() => setOpen((o) => !o)}
           hitSlop={6}>
           <ThemedText type="small" themeColor="textSecondary">
-            {summary(leg)}
+            {journey ? `${MODE_ICON[leg.mode]} ${headline ?? 'Details'}` : headline}
             {canOpen ? <ThemedText type="small" style={{ color: theme.tint }}>{open ? '  ▴' : '  ▾'}</ThemedText> : null}
           </ThemedText>
         </Pressable>
-        {extra.length ? (
+        {visible.length ? (
           <ThemedText type="small" themeColor="textSecondary" style={styles.extra}>
-            {extra.join(' · ')}
+            {visible.join(' · ')}
           </ThemedText>
         ) : null}
         {leg.warning ? (
@@ -84,6 +103,11 @@ export function TravelLine({
 
         {open ? (
           <View style={styles.panel}>
+            {hidden.length ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                {hidden.join(' · ')}
+              </ThemedText>
+            ) : null}
             {onPick && leg.type === 'move' && leg.options.length > 1 ? (
               <View style={styles.modes}>
                 {leg.options.map((m) => {
@@ -132,8 +156,8 @@ export function DayTravelSummary({ travel }: { travel: DayTravel }) {
   const theme = useTheme();
   const moving = travel.legs.filter((l) => !l.covered && l.minutes);
   if (!moving.length) return null;
+  // Cost is in the day's total above; this line is only about time.
   const parts = [`Getting around: about ${formatMinutes(Math.round(travel.minutes / 5) * 5 || travel.minutes)}`];
-  if (travel.cost) parts.push(`${formatCostEstimate(travel.cost)} (estimate)`);
   return (
     <View style={styles.daySummary}>
       <ThemedText type="small" themeColor="textSecondary">

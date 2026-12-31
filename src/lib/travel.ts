@@ -12,6 +12,7 @@
  * their price belongs to the stop itself.
  */
 import { findAirport } from './flights.ts';
+import { convertCost, tripCurrency } from './fx.ts';
 import { distanceKm } from './geo.ts';
 import type { CostEstimate, LatLng, Stop, TravelMode, Trip } from './types.ts';
 
@@ -263,6 +264,24 @@ function visible(stops: Stop[], me?: string): Stop[] {
  * they're skipping.
  */
 export function tripLegs(trip: Trip, me?: string): Leg[][] {
+  // Estimates are worked out in US dollars, then shown in the trip's own currency (approximate rates in fx.ts).
+  const currency = tripCurrency(trip);
+  const local = (c?: CostEstimate): CostEstimate | undefined => {
+    const x = c ? (convertCost(c, currency) ?? c) : undefined;
+    if (!x || x === c) return x;
+    // Converted estimates shouldn't look precise: whole units.
+    return { ...x, lowCents: dollars(x.lowCents), ...(x.highCents !== undefined ? { highCents: dollars(x.highCents) } : {}) };
+  };
+  return legsInUsd(trip, me).map((day) =>
+    day.map((l) => {
+      const cost = local(l.cost);
+      const alt = l.alt ? { ...l.alt, ...(l.alt.cost ? { cost: local(l.alt.cost) } : {}) } : undefined;
+      return { ...l, ...(cost ? { cost } : {}), ...(alt ? { alt } : {}) };
+    }),
+  );
+}
+
+function legsInUsd(trip: Trip, me?: string): Leg[][] {
   let hasCar = false;
   let lodging: Stop | undefined;
   return trip.days.map((day) => {
@@ -475,7 +494,8 @@ export function sumTravelCost(legs: Leg[], travelers: number): CostEstimate | un
     high += p.high;
   }
   if (!high) return undefined;
-  return { lowCents: dollars(low), highCents: dollars(high), currency: CURRENCY, per: 'person' };
+  const currency = legs.find((l) => l.cost)?.cost?.currency ?? CURRENCY;
+  return { lowCents: dollars(low), highCents: dollars(high), currency, per: 'person' };
 }
 
 /** One day's travel cost, per person. For the prices work's day and trip totals. */

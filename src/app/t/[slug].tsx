@@ -7,19 +7,20 @@ import { ExternalLink } from '@/components/external-link';
 import { TripOverviewMap, useTripMapNav } from '@/components/map/trip-overview-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { DayCostText, StopCostText, TripFitCard } from '@/components/price-ui';
+import { DayCostText, StopMeta, TripFitCard } from '@/components/price-ui';
 import { ReportTrip } from '@/components/report-trip';
 import { Blurb, TravelerReview } from '@/components/review-ui';
 import { TravelerRow } from '@/components/social-ui';
 import { TripCover } from '@/components/trip-card';
 import { TravelLine } from '@/components/travel-ui';
+import { TripQuestions } from '@/components/trip-questions';
 import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { usePublicTrip } from '@/data/public-trip';
 import { useTrips } from '@/data/trip-store';
 import { photoSrc } from '@/lib/photos';
-import { dayCost, pricedLegs, stopPrice, travelCosts, tripFit } from '@/lib/prices';
+import { dayCost, pricedLegs, stopFacts, travelCosts, tripFit } from '@/lib/prices';
 import { recapStats, showsPageRecap } from '@/lib/recap';
 import { reviewCounts } from '@/lib/review';
 import { linkHost, safeUrl } from '@/lib/safe-url';
@@ -27,6 +28,7 @@ import { photoUploadsBase, siteUrl } from '@/lib/supabase-config';
 import { tripLegs } from '@/lib/travel';
 import { dayColor } from '@/lib/trip-map';
 import { useTheme } from '@/hooks/use-theme';
+import type { Leg } from '@/lib/travel';
 import type { Stop, Trip } from '@/lib/types';
 
 /** Site photos load from this site on the web, and from tripfork.app in the iOS app. */
@@ -35,7 +37,6 @@ const photoSite = process.env.EXPO_OS === 'web' ? '' : siteUrl;
 export default function PublicTripScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const page = usePublicTrip(slug);
-  const store = useTrips();
 
   if (page.state === 'loading') {
     return (
@@ -138,7 +139,7 @@ function PublicTripPage({
       )}
 
       {trip.days.map((day, i) => (
-        <View key={day.id} ref={nav.dayRef(day.id)}>
+        <View key={day.id} ref={nav.dayNode(day.id)}>
           <SectionTitle>{`Day ${i + 1}${day.title ? ` · ${day.title}` : ''}`}</SectionTitle>
           <DayCostText total={dayCost(trip, i, 'public', [travel(i)])} />
           {nav.wide || !nav.onMap(day.id) ? null : (
@@ -157,8 +158,8 @@ function PublicTripPage({
               return (
                 <View key={s.id}>
                   {leg ? <TravelLine leg={leg} /> : null}
-                  <View ref={nav.stopRef(s.id)} style={[styles.flashFrame, nav.flash === s.id && { borderColor: theme.tint }]}>
-                    <PublicStop trip={trip} stop={s} by={author.name} originBy={trip.origin?.authorName} />
+                  <View ref={nav.stopNode(s.id)} style={[styles.flashFrame, nav.flash === s.id && { borderColor: theme.tint }]}>
+                    <PublicStop trip={trip} stop={s} leg={leg} by={author.name} originBy={trip.origin?.authorName} />
                   </View>
                 </View>
               );
@@ -166,12 +167,13 @@ function PublicTripPage({
           </Card>
         </View>
       ))}
+      <TripQuestions tripId={trip.id} travelerName={author.name} />
       {!isOwner && !isMember ? <ReportTrip tripId={trip.id} /> : null}
     </Screen>
   );
 }
 
-function PublicStop({ trip, stop: s, by, originBy }: { trip: Trip; stop: Stop; by: string; originBy?: string }) {
+function PublicStop({ trip, stop: s, leg, by, originBy }: { trip: Trip; stop: Stop; leg?: Leg; by: string; originBy?: string }) {
   const link = safeUrl(s.booking.url);
   const photos = (s.photos ?? []).map((p) => photoSrc(p, photoSite, photoUploadsBase)).filter((p): p is string => !!p);
   return (
@@ -182,12 +184,12 @@ function PublicStop({ trip, stop: s, by, originBy }: { trip: Trip; stop: Stop; b
         </ThemedText>
         <View style={styles.flex}>
           <ThemedText type="small">{s.title}</ThemedText>
+          <StopMeta facts={stopFacts(trip, s, 'public', leg)} paidBy={by} />
           {s.notes ? (
             <ThemedText type="small" themeColor="textSecondary">
               {s.notes}
             </ThemedText>
           ) : null}
-          <StopCostText price={stopPrice(trip, s, 'public')} paidBy={by} />
           <TravelerReview review={s.review} by={by} stopTitle={s.title} />
           {originBy ? <TravelerReview review={s.originReview} by={originBy} stopTitle={s.title} origin /> : null}
           {link ? (
