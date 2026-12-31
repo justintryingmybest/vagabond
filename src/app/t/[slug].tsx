@@ -10,6 +10,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ReportTrip } from '@/components/report-trip';
 import { Blurb, TravelerReview } from '@/components/review-ui';
 import { TripCover } from '@/components/trip-card';
+import { TravelLine } from '@/components/travel-ui';
 import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
@@ -20,6 +21,7 @@ import { recapStats, routeStops, showsPageRecap } from '@/lib/recap';
 import { reviewCounts } from '@/lib/review';
 import { linkHost, safeUrl } from '@/lib/safe-url';
 import { siteUrl } from '@/lib/supabase-config';
+import { tripLegs } from '@/lib/travel';
 import type { Stop } from '@/lib/types';
 
 /** Site photos load from this site on the web, and from tripfork.app in the iOS app. */
@@ -55,6 +57,7 @@ export default function PublicTripScreen() {
   const isMember = trip.members.some((m) => m.userId === store.currentUserId);
   const recap = showsPageRecap(trip);
   const rated = reviewCounts(trip);
+  const legs = tripLegs(trip);
 
   return (
     <Screen inTabs={false} hero={<TripCover trip={trip} byline={`by @${author.handle}`} />}>
@@ -114,9 +117,15 @@ export default function PublicTripScreen() {
           <Card>
             {day.originBlurb && trip.origin ? <Blurb text={day.originBlurb} by={trip.origin.authorName} origin /> : null}
             <Blurb text={day.blurb} by={author.name} />
-            {day.stops.map((s) => (
-              <PublicStop key={s.id} stop={s} by={author.name} originBy={trip.origin?.authorName} />
-            ))}
+            {day.stops.map((s) => {
+              const leg = legs[i]?.find((l) => l.toId === s.id);
+              return (
+                <View key={s.id}>
+                  {leg ? <TravelLine leg={leg} /> : null}
+                  <PublicStop stop={s} by={author.name} originBy={trip.origin?.authorName} />
+                </View>
+              );
+            })}
           </Card>
         </View>
       ))}

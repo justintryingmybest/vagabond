@@ -25,7 +25,8 @@ import { supabase } from '@/lib/supabase';
 import { siteUrl } from '@/lib/supabase-config';
 import * as ops from '@/lib/trip-ops';
 import { setDayBlurb, setReview, setTripBlurb } from '@/lib/review';
-import type { Booking, RecapSettings, Stop, StopReview, Trip, User } from '@/lib/types';
+import { setTravelMode } from '@/lib/travel';
+import type { Booking, RecapSettings, Stop, StopReview, TravelMode, Trip, User } from '@/lib/types';
 
 import { useAuth } from './auth';
 import { CURRENT_USER_ID, seedForkCounts, seedRecentForks, seedTrips, users as seedUsers } from './seed';
@@ -57,6 +58,8 @@ type TripStore = {
   updateBooking: (tripId: string, stopId: string, patch: Partial<Booking>) => void;
   /** Rate a stop for the trip (stars, must do or skippable, short note). Undefined clears it. */
   setReview: (tripId: string, stopId: string, review: StopReview | undefined) => void;
+  /** How the travelers get to a stop from the one before. Undefined goes back to TripFork's guess. */
+  setTravelMode: (tripId: string, stopId: string, mode: TravelMode | undefined) => void;
   /** A blurb about a day, for people who fork the trip. Empty clears it. */
   setDayBlurb: (tripId: string, dayId: string, text: string) => void;
   /** A blurb about the whole trip. Empty clears it. */
@@ -170,6 +173,7 @@ function DemoStore({ children }: { children: ReactNode }) {
       toggleSkip: (tripId, stopId) => editTrip(tripId, (t) => ops.toggleSkip(t, stopId, me)),
       updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
       setReview: (tripId, stopId, review) => editTrip(tripId, (t) => setReview(t, stopId, review)),
+      setTravelMode: (tripId, stopId, mode) => editTrip(tripId, (t) => setTravelMode(t, stopId, mode)),
       setDayBlurb: (tripId, dayId, text) => editTrip(tripId, (t) => setDayBlurb(t, dayId, text)),
       setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, me)),
@@ -467,6 +471,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       toggleSkip: (tripId, stopId) => editTrip(tripId, (t) => ops.toggleSkip(t, stopId, userId)),
       updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
       setReview: (tripId, stopId, review) => editTrip(tripId, (t) => setReview(t, stopId, review)),
+      setTravelMode: (tripId, stopId, mode) => editTrip(tripId, (t) => setTravelMode(t, stopId, mode)),
       setDayBlurb: (tripId, dayId, text) => editTrip(tripId, (t) => setDayBlurb(t, dayId, text)),
       setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, userId)),

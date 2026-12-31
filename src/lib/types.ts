@@ -140,6 +140,15 @@ export type TripOrigin = {
   blurb?: string;
 };
 
+/**
+ * A rough price, always an estimate (shared with the prices work in
+ * src/lib/prices.ts). What someone really paid stays in booking.priceCents.
+ */
+export type CostEstimate = { lowCents: number; highCents?: number; currency: string; per: 'person' | 'group' };
+
+/** How a traveler gets from one stop to the next (src/lib/travel.ts). */
+export type TravelMode = 'walk' | 'transit' | 'taxi' | 'drive';
+
 export type Stop = {
   id: string;
   title: string;
@@ -173,6 +182,11 @@ export type Stop = {
   review?: StopReview;
   /** On a forked trip: the original traveler's rating and blurb. */
   originReview?: StopReview;
+  /**
+   * How the travelers get here from the stop before, when they picked it.
+   * Unset means TripFork's guess from distance (src/lib/travel.ts).
+   */
+  travelTo?: { mode: TravelMode };
   /** Added by TripFork when a fork was made longer, not picked by any traveler. Shown with a "Suggested" label. */
   suggested?: boolean;
 };

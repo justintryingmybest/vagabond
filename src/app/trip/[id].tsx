@@ -10,6 +10,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ReportTrip } from '@/components/report-trip';
 import { Blurb, BlurbEditor, ReviewEditor, TravelerReview, type PhotoMode } from '@/components/review-ui';
 import { TripCover } from '@/components/trip-card';
+import { TravelLine, DayTravelSummary } from '@/components/travel-ui';
 import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
@@ -27,6 +28,7 @@ import { REVIEW_NOTE_MAX, TRIP_BLURB_MAX } from '@/lib/review';
 import type { Stop, Trip } from '@/lib/types';
 import { linkHost, safeUrl } from '@/lib/safe-url';
 import { shareLink } from '@/lib/share';
+import { dayTravel, tripLegs } from '@/lib/travel';
 import { weatherTips } from '@/lib/weather-advice';
 
 export default function TripScreen() {
@@ -182,6 +184,8 @@ function Itinerary({ trip, interactive, canRate }: { trip: Trip; interactive: bo
     trip.days.map((d) => d.date),
   );
   const tips = weather ? weatherTips(trip.days, weather) : [];
+  // Getting between stops, around the stops the viewer is skipping.
+  const legs = tripLegs(trip, interactive ? me : undefined);
   const dayName = (id: string) => {
     const i = trip.days.findIndex((d) => d.id === id);
     return `Day ${i + 1}`;
@@ -231,10 +235,22 @@ function Itinerary({ trip, interactive, canRate }: { trip: Trip; interactive: bo
               muted: s.skippedBy.includes(me),
             }))}
           />
+          <DayTravelSummary travel={dayTravel(legs[i] ?? [], trip.members.length)} />
           <View style={styles.stops}>
-            {day.stops.map((s, n) => (
-              <StopRow key={s.id} trip={trip} stop={s} index={n + 1} interactive={interactive} canRate={canRate} />
-            ))}
+            {day.stops.map((s, n) => {
+              const leg = legs[i]?.find((l) => l.toId === s.id);
+              return (
+                <View key={s.id} style={styles.stopWithLeg}>
+                  {leg ? (
+                    <TravelLine
+                      leg={leg}
+                      onPick={canRate ? (mode) => store.setTravelMode(trip.id, s.id, mode) : undefined}
+                    />
+                  ) : null}
+                  <StopRow trip={trip} stop={s} index={n + 1} interactive={interactive} canRate={canRate} />
+                </View>
+              );
+            })}
           </View>
         </View>
       ))}
@@ -516,6 +532,7 @@ const styles = StyleSheet.create({
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   stops: { gap: Spacing.two, marginTop: Spacing.two },
   stop: { gap: Spacing.two },
+  stopWithLeg: { gap: Spacing.two },
   dim: { opacity: 0.55 },
   dayNotes: { marginBottom: Spacing.two },
   stopHead: { flexDirection: 'row', gap: 12, alignItems: 'center' },
