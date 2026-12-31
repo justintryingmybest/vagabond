@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AnchorCard } from '@/components/anchor-ui';
 import { BackToDrafts, DraftStatus, PublishCard } from '@/components/draft-ui';
-import { TripMap } from '@/components/map/trip-map';
+import { TripOverviewMap, useTripMapNav, type TripMapNav } from '@/components/map/trip-overview-map';
 import { AuthorName, TravelerRow } from '@/components/social-ui';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
@@ -33,17 +33,14 @@ import type { Stop, Trip } from '@/lib/types';
 import { linkHost, safeUrl } from '@/lib/safe-url';
 import { shareLink } from '@/lib/share';
 import { dayTravel, tripLegs } from '@/lib/travel';
+import { dayColor } from '@/lib/trip-map';
 import { weatherTips } from '@/lib/weather-advice';
 
 export default function TripScreen() {
   // `note`: a one-off message from the screen that made the trip, e.g. photos an import couldn't save.
   const { id, note } = useLocalSearchParams<{ id: string; note?: string }>();
   const store = useTrips();
-  const auth = useAuth();
-  const needAccount = useAccountGate();
   const trip = store.getTrip(id);
-  const [shareStatus, setShareStatus] = useState<string | null>(null);
-  const [inviteShown, setInviteShown] = useState(false);
 
   if (!trip && store.loading) {
     return (
@@ -61,6 +58,16 @@ export default function TripScreen() {
     );
   }
 
+  return <TripPage trip={trip} note={note} />;
+}
+
+function TripPage({ trip, note }: { trip: Trip; note?: string }) {
+  const store = useTrips();
+  const auth = useAuth();
+  const needAccount = useAccountGate();
+  const [shareStatus, setShareStatus] = useState<string | null>(null);
+  const [inviteShown, setInviteShown] = useState(false);
+  const nav = useTripMapNav(trip);
   const isMember = trip.members.some((m) => m.userId === store.currentUserId);
   const isOwner = trip.authorId === store.currentUserId;
   const canEdit = trip.members.some(
@@ -75,7 +82,11 @@ export default function TripScreen() {
   };
 
   return (
-    <Screen inTabs={false} visitorBanner hero={<TripCover trip={trip} />}>
+    <Screen
+      inTabs={false}
+      visitorBanner
+      hero={<TripCover trip={trip} />}
+      aside={<TripOverviewMap trip={trip} nav={nav} me={isMember ? store.currentUserId : undefined} height={560} />}>
       <Stack.Screen options={{ title: trip.destination }} />
 
       {source ? (
@@ -189,7 +200,7 @@ export default function TripScreen() {
 
       <AnchorCard trip={trip} me={store.currentUserId} showWarnings={isMember} />
 
-      <Itinerary trip={trip} interactive={isMember} canRate={canEdit} />
+      <Itinerary trip={trip} interactive={isMember} canRate={canEdit} nav={nav} />
 
       {trip.votes.length > 0 ? <Votes trip={trip} interactive={isMember} /> : null}
       {isMember && trip.members.length > 1 ? <Costs trip={trip} /> : null}
@@ -207,7 +218,18 @@ export default function TripScreen() {
   );
 }
 
-function Itinerary({ trip, interactive, canRate }: { trip: Trip; interactive: boolean; canRate: boolean }) {
+function Itinerary({
+  trip,
+  interactive,
+  canRate,
+  nav,
+}: {
+  trip: Trip;
+  interactive: boolean;
+  canRate: boolean;
+  nav: TripMapNav;
+}) {
+  const theme = useTheme();
   const store = useTrips();
   const me = store.currentUserId;
   const allStops = trip.days.flatMap((d) => d.stops);
@@ -228,6 +250,14 @@ function Itinerary({ trip, interactive, canRate }: { trip: Trip; interactive: bo
 
   return (
     <>
+      {/* One map for the whole trip. On a laptop it sits beside the page instead. */}
+      {nav.wide ? null : (
+        <>
+          <SectionTitle>Map</SectionTitle>
+          <TripOverviewMap trip={trip} nav={nav} me={interactive ? me : undefined} />
+        </>
+      )}
+
       {tips.length > 0 ? (
         <>
           <SectionTitle>Weather suggestions</SectionTitle>
@@ -254,23 +284,18 @@ function Itinerary({ trip, interactive, canRate }: { trip: Trip; interactive: bo
       ) : null}
 
       {trip.days.map((day, i) => (
-        <View key={day.id}>
+        <View key={day.id} ref={nav.dayRef(day.id)}>
           <SectionTitle action={<WeatherChip w={weather?.find((w) => w.date === day.date)} />}>
             Day {i + 1} · {day.title ?? day.date}
           </SectionTitle>
           <DayCostText total={dayCost(trip, i, view, [travel(i)])} />
+          {nav.wide || !nav.onMap(day.id) ? null : (
+            <View style={styles.mapLink}>
+              <View style={[styles.dayDot, { backgroundColor: dayColor(i) }]} />
+              <TextAction label="See on map" onPress={() => nav.showDay(day.id)} />
+            </View>
+          )}
           <DayNotes trip={trip} dayId={day.id} canEdit={canRate} />
-          <TripMap
-            height={180}
-            showRoute
-            markers={day.stops.map((s, n) => ({
-              id: s.id,
-              location: s.location,
-              label: String(n + 1),
-              title: s.title,
-              muted: s.skippedBy.includes(me),
-            }))}
-          />
           <DayTravelSummary travel={dayTravel(legs[i] ?? [], trip.members.length)} />
           <View style={styles.stops}>
             {day.stops.map((s, n) => {
@@ -283,7 +308,11 @@ function Itinerary({ trip, interactive, canRate }: { trip: Trip; interactive: bo
                       onPick={canRate ? (mode) => store.setTravelMode(trip.id, s.id, mode) : undefined}
                     />
                   ) : null}
-                  <StopRow trip={trip} stop={s} index={n + 1} interactive={interactive} canRate={canRate} />
+                  <View
+                    ref={nav.stopRef(s.id)}
+                    style={[styles.flashFrame, nav.flash === s.id && { borderColor: theme.tint }]}>
+                    <StopRow trip={trip} stop={s} index={n + 1} interactive={interactive} canRate={canRate} />
+                  </View>
                 </View>
               );
             })}
@@ -611,6 +640,10 @@ const styles = StyleSheet.create({
   stops: { gap: Spacing.two, marginTop: Spacing.two },
   stop: { gap: Spacing.two },
   stopWithLeg: { gap: Spacing.two },
+  mapLink: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: Spacing.one },
+  dayDot: { width: 10, height: 10, borderRadius: 5 },
+  // Outlines a stop for a moment after its pin is tapped.
+  flashFrame: { borderWidth: 2, borderColor: 'transparent', borderRadius: Radius.lg + 2, margin: -2 },
   dim: { opacity: 0.55 },
   dayNotes: { marginBottom: Spacing.two },
   stopHead: { flexDirection: 'row', gap: 12, alignItems: 'center' },

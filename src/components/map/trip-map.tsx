@@ -14,6 +14,7 @@ import { AREA_COLORS, type TripMapProps } from './types';
 export function TripMap({
   markers = [],
   showRoute = false,
+  routes = [],
   areas = [],
   draft = [],
   onPress,
@@ -103,9 +104,21 @@ export function TripMap({
             strokeWidth={3}
           />
         ) : null}
-        {markers.map((m) => (
+        {[...routes]
+          .filter((r) => r.points.length > 1)
+          .sort((a, b) => Number(!!b.faint) - Number(!!a.faint))
+          .map((r) => (
+            <Polyline
+              key={`route-${r.id}`}
+              coordinates={r.points.map((p) => ({ latitude: p.lat, longitude: p.lng }))}
+              strokeColor={r.faint ? `${r.color}44` : r.color}
+              strokeWidth={3}
+            />
+          ))}
+        {markers.map((m, i) => (
           <Marker
             key={m.id}
+            zIndex={i}
             coordinate={{ latitude: m.location.lat, longitude: m.location.lng }}
             title={m.onPress ? undefined : m.title}
             onPress={m.onPress}

@@ -4,7 +4,7 @@ import { ActivityIndicator, Image, ScrollView, StyleSheet, View } from 'react-na
 
 import { AnchorCard } from '@/components/anchor-ui';
 import { ExternalLink } from '@/components/external-link';
-import { TripMap } from '@/components/map/trip-map';
+import { TripOverviewMap, useTripMapNav } from '@/components/map/trip-overview-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { DayCostText, StopCostText, TripFitCard } from '@/components/price-ui';
@@ -20,11 +20,13 @@ import { usePublicTrip } from '@/data/public-trip';
 import { useTrips } from '@/data/trip-store';
 import { photoSrc } from '@/lib/photos';
 import { dayCost, pricedLegs, stopPrice, travelCosts, tripFit } from '@/lib/prices';
-import { recapStats, routeStops, showsPageRecap } from '@/lib/recap';
+import { recapStats, showsPageRecap } from '@/lib/recap';
 import { reviewCounts } from '@/lib/review';
 import { linkHost, safeUrl } from '@/lib/safe-url';
 import { photoUploadsBase, siteUrl } from '@/lib/supabase-config';
 import { tripLegs } from '@/lib/travel';
+import { dayColor } from '@/lib/trip-map';
+import { useTheme } from '@/hooks/use-theme';
 import type { Stop, Trip } from '@/lib/types';
 
 /** Site photos load from this site on the web, and from tripfork.app in the iOS app. */
@@ -53,10 +55,25 @@ export default function PublicTripScreen() {
     );
   }
 
-  const { trip, author, forks } = page;
+  return <PublicTripPage slug={slug} trip={page.trip} author={page.author} forks={page.forks} />;
+}
+
+function PublicTripPage({
+  slug,
+  trip,
+  author,
+  forks,
+}: {
+  slug: string;
+  trip: Trip;
+  author: { name: string; handle: string };
+  forks: number;
+}) {
+  const store = useTrips();
+  const theme = useTheme();
+  const nav = useTripMapNav(trip);
   const stats = recapStats(trip);
   const isOwner = trip.authorId === store.currentUserId;
-  const route = routeStops(trip);
   const isMember = trip.members.some((m) => m.userId === store.currentUserId);
   const recap = showsPageRecap(trip);
   const rated = reviewCounts(trip);
@@ -65,7 +82,10 @@ export default function PublicTripScreen() {
   const legs = pricedLegs(trip, 'public', allLegs);
 
   return (
-    <Screen inTabs={false} hero={<TripCover trip={trip} byline={`by @${author.handle}`} />}>
+    <Screen
+      inTabs={false}
+      hero={<TripCover trip={trip} byline={`by @${author.handle}`} />}
+      aside={<TripOverviewMap trip={trip} nav={nav} height={560} />}>
       <Stack.Screen options={{ title: trip.destination }} />
 
       {isOwner ? null : <TravelerRow trip={trip} author={author} />}
@@ -110,20 +130,25 @@ export default function PublicTripScreen() {
 
       <AnchorCard trip={trip} showWarnings={false} />
 
-      {route.length ? (
+      {/* One map for the whole trip. On a laptop it sits beside the page instead. */}
+      {nav.wide ? null : (
         <View style={styles.map}>
-          <TripMap
-            height={240}
-            showRoute
-            markers={route.map((s, n) => ({ id: s.id, location: s.location, label: String(n + 1), title: s.title }))}
-          />
+          <TripOverviewMap trip={trip} nav={nav} />
         </View>
-      ) : null}
+      )}
 
       {trip.days.map((day, i) => (
-        <View key={day.id}>
+        <View key={day.id} ref={nav.dayRef(day.id)}>
           <SectionTitle>{`Day ${i + 1}${day.title ? ` · ${day.title}` : ''}`}</SectionTitle>
           <DayCostText total={dayCost(trip, i, 'public', [travel(i)])} />
+          {nav.wide || !nav.onMap(day.id) ? null : (
+            <View style={styles.mapLink}>
+              <View style={[styles.dayDot, { backgroundColor: dayColor(i) }]} />
+              <ThemedText type="smallBold" themeColor="tint" accessibilityRole="button" onPress={() => nav.showDay(day.id)}>
+                See on map
+              </ThemedText>
+            </View>
+          )}
           <Card>
             {day.originBlurb && trip.origin ? <Blurb text={day.originBlurb} by={trip.origin.authorName} origin /> : null}
             <Blurb text={day.blurb} by={author.name} />
@@ -132,7 +157,9 @@ export default function PublicTripScreen() {
               return (
                 <View key={s.id}>
                   {leg ? <TravelLine leg={leg} /> : null}
-                  <PublicStop trip={trip} stop={s} by={author.name} originBy={trip.origin?.authorName} />
+                  <View ref={nav.stopRef(s.id)} style={[styles.flashFrame, nav.flash === s.id && { borderColor: theme.tint }]}>
+                    <PublicStop trip={trip} stop={s} by={author.name} originBy={trip.origin?.authorName} />
+                  </View>
                 </View>
               );
             })}
@@ -191,7 +218,11 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.three },
   gapTop: { marginTop: Spacing.two },
   notes: { marginTop: Spacing.three, gap: Spacing.two },
-  map: { marginTop: Spacing.three, borderRadius: Radius.lg, overflow: 'hidden' },
+  map: { marginTop: Spacing.three },
+  mapLink: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: Spacing.two },
+  dayDot: { width: 10, height: 10, borderRadius: 5 },
+  // Outlines a stop for a moment after its pin is tapped.
+  flashFrame: { borderWidth: 2, borderColor: 'transparent', borderRadius: Radius.md + 2, margin: -2 },
   stop: { flexDirection: 'row', gap: Spacing.two },
   time: { width: 52 },
   flex: { flex: 1 },

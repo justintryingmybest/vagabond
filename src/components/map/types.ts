@@ -23,6 +23,8 @@ export type TripMapProps = {
   markers?: MapMarker[];
   /** Draw a line through the markers in order. */
   showRoute?: boolean;
+  /** Lines drawn in their own color, e.g. one per day of a trip. Faint ones sit behind. */
+  routes?: { id: string; color: string; points: LatLng[]; faint?: boolean }[];
   areas?: Area[];
   /** Points of an area being drawn right now. */
   draft?: LatLng[];
