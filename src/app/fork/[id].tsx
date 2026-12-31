@@ -19,7 +19,7 @@ import { cityFor, samplePlacesNear } from '@/integrations/sample/build';
 import { useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { anchorEmoji, anchorLabel, anchorWarnings, eventDate } from '@/lib/anchor';
-import { isIsoDate } from '@/lib/dates';
+import { isIsoDate, nextOccurrence } from '@/lib/dates';
 import { extend, extendAfter, lengthCap } from '@/lib/extend';
 import { checkFlight, flightJourneys, flightStop, tripCenter, type MyFlight } from '@/lib/flights';
 import { Blurb } from '@/components/review-ui';
@@ -56,12 +56,14 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
   const store = useTrips();
   const theme = useTheme();
   const [title, setTitle] = useState(`${trip.title} (my version)`);
-  const [startDate, setStartDate] = useState(trip.startDate);
+  // Past trips start on the same dates in the next year they're still ahead, so a fork never lands in the past.
+  const [startDate, setStartDate] = useState(() => nextOccurrence(trip.startDate));
   const [dropped, setDropped] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const anchor = trip.anchor;
-  const [keepAnchor, setKeepAnchor] = useState(true);
-  const [anchorDate, setAnchorDate] = useState(anchor?.date ?? '');
+  // Most people forking a trip built around someone's wedding aren't going to it, so plan without it unless they say so.
+  const [keepAnchor, setKeepAnchor] = useState(false);
+  const [anchorDate, setAnchorDate] = useState(anchor ? nextOccurrence(anchor.date) : '');
   const [anchorTitle, setAnchorTitle] = useState('');
   const keeping = !!anchor && keepAnchor;
   // Without the event, its stops are left out like any skipped stop.
@@ -234,13 +236,7 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
 
       <SectionTitle>Your trip</SectionTitle>
       <Card>
-        <ThemedText type="smallBold">Name</ThemedText>
-        <TextInput value={title} onChangeText={setTitle} style={inputStyle} accessibilityLabel="Trip name" />
-        {keeping ? null : (
-          <>
-            <DateField label="Start date" value={startDate} onChange={setStartDate} />
-          </>
-        )}
+        {keeping ? null : <DateField label="When are you going?" value={startDate} onChange={setStartDate} />}
         <ThemedText type="small" themeColor="textSecondary">
           {preview
             ? `${preview.days.length} days, ${formatRange(preview.startDate, preview.endDate)}.${skippedDays.length ? ' Skipped days are taken out and the rest move up.' : ''}`
@@ -248,6 +244,8 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
               ? 'The trip moves with your event’s date, so the plan stays in order.'
               : `Every day moves with it, so the plan stays in order.`}
         </ThemedText>
+        <ThemedText type="smallBold">Name</ThemedText>
+        <TextInput value={title} onChangeText={setTitle} style={inputStyle} accessibilityLabel="Trip name" />
       </Card>
 
       {anchor ? (
