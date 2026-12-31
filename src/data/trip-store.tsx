@@ -26,7 +26,7 @@ import { siteUrl } from '@/lib/supabase-config';
 import * as ops from '@/lib/trip-ops';
 import { unpublished } from '@/lib/draft';
 import { pieceForkOptions, pieceTitle, setForkNote, takeInto, type PiecePick, type PieceTarget } from '@/lib/pieces';
-import { setSharePaid, setStopCost, setSuitedFor } from '@/lib/prices';
+import { setSharePaid, setStopCost, setStopDuration, setSuitedFor } from '@/lib/prices';
 import { setDayBlurb, setReview, setTripBlurb } from '@/lib/review';
 import { cleanBio } from '@/lib/social';
 import { setTravelMode } from '@/lib/travel';
@@ -70,6 +70,8 @@ type TripStore = {
   setTripBlurb: (tripId: string, text: string) => void;
   /** A stop's estimated cost. Undefined clears it. */
   setStopCost: (tripId: string, stopId: string, cost: CostEstimate | undefined) => void;
+  /** How long a stop takes, in minutes. Undefined clears it. */
+  setStopDuration: (tripId: string, stopId: string, minutes: number | undefined) => void;
   /** Who the trip suited. */
   setSuitedFor: (tripId: string, list: TripAudience[]) => void;
   /** Author only: show what each traveler paid on the public page. */
@@ -115,25 +117,27 @@ export type TakeInto = { newTrip: { title?: string; startDate?: string } } | { t
 
 const Ctx = createContext<TripStore | null>(null);
 
-/** Adds takePieces, built on the store's own fork and edit, so both stores take pieces the same way. */
-function withPieces(v: Omit<TripStore, 'takePieces'>, edit: (tripId: string, fn: (t: Trip) => Trip) => void): TripStore {
-  return {
-    ...v,
-    takePieces: (src, authorName, pick, into) => {
-      if ('newTrip' in into) {
-        return v.fork(src, {
-          ...pieceForkOptions(src, pick),
-          authorName,
-          title: into.newTrip.title?.trim() || pieceTitle(src, pick),
-          ...(into.newTrip.startDate ? { startDate: into.newTrip.startDate } : {}),
-        });
-      }
-      // Made once, so a save that's re-applied to a fresher copy gives the same ids.
-      const idBase = `p-${ops.uuid().slice(0, 13)}`;
-      edit(into.tripId, (t) => takeInto(t, src, authorName, pick, into.target, idBase));
-      return into.tripId;
-    },
-  };
+/** Take pieces with the store's own fork and edit, so both stores do it the same way. */
+function takePiecesVia(
+  v: TripStore,
+  edit: (tripId: string, fn: (t: Trip) => Trip) => void,
+  src: Trip,
+  authorName: string,
+  pick: PiecePick,
+  into: TakeInto,
+): string | undefined {
+  if ('newTrip' in into) {
+    return v.fork(src, {
+      ...pieceForkOptions(src, pick),
+      authorName,
+      title: into.newTrip.title?.trim() || pieceTitle(src, pick),
+      ...(into.newTrip.startDate ? { startDate: into.newTrip.startDate } : {}),
+    });
+  }
+  // Made once, so a save that's re-applied to a fresher copy gives the same ids.
+  const idBase = `p-${ops.uuid().slice(0, 13)}`;
+  edit(into.tripId, (t) => takeInto(t, src, authorName, pick, into.target, idBase));
+  return into.tripId;
 }
 
 export function TripStoreProvider({ children }: { children: ReactNode }) {
@@ -201,7 +205,8 @@ function DemoStore({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<TripStore>(
-    () => withPieces({
+    () => {
+      const v: TripStore = {
       cloud: false,
       loading: false,
       syncError: null,
@@ -226,6 +231,7 @@ function DemoStore({ children }: { children: ReactNode }) {
       setForkNote: (tripId, text) => editTrip(tripId, (t) => setForkNote(t, text)),
       setStopCost: (tripId, stopId, cost) => editTrip(tripId, (t) => setStopCost(t, stopId, cost)),
       setSuitedFor: (tripId, list) => editTrip(tripId, (t) => setSuitedFor(t, list)),
+      setStopDuration: (tripId, stopId, minutes) => editTrip(tripId, (t) => setStopDuration(t, stopId, minutes)),
       setSharePaid: (tripId, on) => editTrip(tripId, (t) => setSharePaid(t, on, me)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, me)),
       publish: (tripId) => editTrip(tripId, published),
@@ -255,7 +261,10 @@ function DemoStore({ children }: { children: ReactNode }) {
       joinTrip: async () => {
         throw new Error('Sign in to join a friend’s trip.');
       },
-    }, editTrip),
+      takePieces: (src, authorName, pick, into) => takePiecesVia(v, editTrip, src, authorName, pick, into),
+    };
+      return v;
+    },
     [trips, own, forkCounts, recentForks, users, me, editTrip],
   );
 
@@ -496,7 +505,8 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
   );
 
   const value = useMemo<TripStore>(
-    () => withPieces({
+    () => {
+      const v: TripStore = {
       cloud: true,
       loading,
       syncError,
@@ -536,6 +546,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       setForkNote: (tripId, text) => editTrip(tripId, (t) => setForkNote(t, text)),
       setStopCost: (tripId, stopId, cost) => editTrip(tripId, (t) => setStopCost(t, stopId, cost)),
       setSuitedFor: (tripId, list) => editTrip(tripId, (t) => setSuitedFor(t, list)),
+      setStopDuration: (tripId, stopId, minutes) => editTrip(tripId, (t) => setStopDuration(t, stopId, minutes)),
       setSharePaid: (tripId, on) => editTrip(tripId, (t) => setSharePaid(t, on, userId)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, userId)),
       publish: (tripId) => editTrip(tripId, published),
@@ -576,7 +587,10 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
         await load();
         return data as string;
       },
-    }, editTrip),
+      takePieces: (src, authorName, pick, into) => takePiecesVia(v, editTrip, src, authorName, pick, into),
+    };
+      return v;
+    },
     [loading, syncError, notice, userId, me, profiles, enqueue, db, allTrips, stats, editTrip, insertTrip, load],
   );
 

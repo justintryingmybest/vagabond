@@ -4,16 +4,17 @@ import { ActivityIndicator, Image, ScrollView, StyleSheet, View } from 'react-na
 
 import { AnchorCard } from '@/components/anchor-ui';
 import { ExternalLink } from '@/components/external-link';
-import { TripMap } from '@/components/map/trip-map';
+import { TripOverviewMap, useTripMapNav } from '@/components/map/trip-overview-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { DayCostText, StopCostText, TripFitCard } from '@/components/price-ui';
+import { DayCostText, StopMeta, TripFitCard } from '@/components/price-ui';
 import { ReportTrip } from '@/components/report-trip';
 import { Blurb, TravelerReview } from '@/components/review-ui';
 import { TravelerRow } from '@/components/social-ui';
 import { ForkTree, MixedFromLine, PieceCreditLine, TakeLink } from '@/components/pieces-ui';
 import { TripCover } from '@/components/trip-card';
 import { TravelLine } from '@/components/travel-ui';
+import { TripQuestions } from '@/components/trip-questions';
 import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
@@ -21,12 +22,15 @@ import { usePublicTrip } from '@/data/public-trip';
 import { useTrips } from '@/data/trip-store';
 import { photoSrc } from '@/lib/photos';
 import { canTakeStop } from '@/lib/pieces';
-import { dayCost, pricedLegs, stopPrice, travelCosts, tripFit } from '@/lib/prices';
-import { recapStats, routeStops, showsPageRecap } from '@/lib/recap';
+import { dayCost, pricedLegs, stopFacts, travelCosts, tripFit } from '@/lib/prices';
+import { recapStats, showsPageRecap } from '@/lib/recap';
 import { reviewCounts } from '@/lib/review';
 import { linkHost, safeUrl } from '@/lib/safe-url';
 import { photoUploadsBase, siteUrl } from '@/lib/supabase-config';
 import { tripLegs } from '@/lib/travel';
+import { dayColor } from '@/lib/trip-map';
+import { useTheme } from '@/hooks/use-theme';
+import type { Leg } from '@/lib/travel';
 import type { Stop, Trip } from '@/lib/types';
 
 /** Site photos load from this site on the web, and from tripfork.app in the iOS app. */
@@ -35,7 +39,6 @@ const photoSite = process.env.EXPO_OS === 'web' ? '' : siteUrl;
 export default function PublicTripScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const page = usePublicTrip(slug);
-  const store = useTrips();
 
   if (page.state === 'loading') {
     return (
@@ -55,10 +58,25 @@ export default function PublicTripScreen() {
     );
   }
 
-  const { trip, author, forks } = page;
+  return <PublicTripPage slug={slug} trip={page.trip} author={page.author} forks={page.forks} />;
+}
+
+function PublicTripPage({
+  slug,
+  trip,
+  author,
+  forks,
+}: {
+  slug: string;
+  trip: Trip;
+  author: { name: string; handle: string };
+  forks: number;
+}) {
+  const store = useTrips();
+  const theme = useTheme();
+  const nav = useTripMapNav(trip);
   const stats = recapStats(trip);
   const isOwner = trip.authorId === store.currentUserId;
-  const route = routeStops(trip);
   const isMember = trip.members.some((m) => m.userId === store.currentUserId);
   const recap = showsPageRecap(trip);
   const rated = reviewCounts(trip);
@@ -67,7 +85,10 @@ export default function PublicTripScreen() {
   const legs = pricedLegs(trip, 'public', allLegs);
 
   return (
-    <Screen inTabs={false} hero={<TripCover trip={trip} byline={`by @${author.handle}`} />}>
+    <Screen
+      inTabs={false}
+      hero={<TripCover trip={trip} byline={`by @${author.handle}`} />}
+      aside={<TripOverviewMap trip={trip} nav={nav} height={560} />}>
       <Stack.Screen options={{ title: trip.destination }} />
 
       {isOwner ? null : <TravelerRow trip={trip} author={author} />}
@@ -116,20 +137,25 @@ export default function PublicTripScreen() {
 
       <AnchorCard trip={trip} showWarnings={false} />
 
-      {route.length ? (
+      {/* One map for the whole trip. On a laptop it sits beside the page instead. */}
+      {nav.wide ? null : (
         <View style={styles.map}>
-          <TripMap
-            height={240}
-            showRoute
-            markers={route.map((s, n) => ({ id: s.id, location: s.location, label: String(n + 1), title: s.title }))}
-          />
+          <TripOverviewMap trip={trip} nav={nav} />
         </View>
-      ) : null}
+      )}
 
       {trip.days.map((day, i) => (
-        <View key={day.id}>
+        <View key={day.id} ref={nav.dayNode(day.id)}>
           <SectionTitle>{`Day ${i + 1}${day.title ? ` · ${day.title}` : ''}`}</SectionTitle>
           <DayCostText total={dayCost(trip, i, 'public', [travel(i)])} />
+          {nav.wide || !nav.onMap(day.id) ? null : (
+            <View style={styles.mapLink}>
+              <View style={[styles.dayDot, { backgroundColor: dayColor(i) }]} />
+              <ThemedText type="smallBold" themeColor="tint" accessibilityRole="button" onPress={() => nav.showDay(day.id)}>
+                See on map
+              </ThemedText>
+            </View>
+          )}
           <Card>
             {day.from ? <PieceCreditLine from={day.from} what="Day from" /> : null}
             {day.originBlurb && (day.from || trip.origin) ? <Blurb text={day.originBlurb} by={day.from?.authorName ?? trip.origin!.authorName} origin /> : null}
@@ -139,7 +165,9 @@ export default function PublicTripScreen() {
               return (
                 <View key={s.id}>
                   {leg ? <TravelLine leg={leg} /> : null}
-                  <PublicStop trip={trip} stop={s} by={author.name} originBy={s.from?.authorName ?? trip.origin?.authorName} />
+                  <View ref={nav.stopNode(s.id)} style={[styles.flashFrame, nav.flash === s.id && { borderColor: theme.tint }]}>
+                    <PublicStop trip={trip} stop={s} leg={leg} by={author.name} originBy={s.from?.authorName ?? trip.origin?.authorName} />
+                  </View>
                   {s.from && s.from.tripId !== day.from?.tripId ? <View style={styles.indent}><PieceCreditLine from={s.from} /></View> : null}
                   {!isMember && canTakeStop(s) ? <View style={styles.indent}><TakeLink trip={trip} stopId={s.id} /></View> : null}
                 </View>
@@ -150,12 +178,13 @@ export default function PublicTripScreen() {
         </View>
       ))}
       <ForkTree trip={trip} forks={forks} authorName={author.name} />
+      <TripQuestions tripId={trip.id} travelerName={author.name} />
       {!isOwner && !isMember ? <ReportTrip tripId={trip.id} /> : null}
     </Screen>
   );
 }
 
-function PublicStop({ trip, stop: s, by, originBy }: { trip: Trip; stop: Stop; by: string; originBy?: string }) {
+function PublicStop({ trip, stop: s, leg, by, originBy }: { trip: Trip; stop: Stop; leg?: Leg; by: string; originBy?: string }) {
   const link = safeUrl(s.booking.url);
   const photos = (s.photos ?? []).map((p) => photoSrc(p, photoSite, photoUploadsBase)).filter((p): p is string => !!p);
   return (
@@ -166,12 +195,12 @@ function PublicStop({ trip, stop: s, by, originBy }: { trip: Trip; stop: Stop; b
         </ThemedText>
         <View style={styles.flex}>
           <ThemedText type="small">{s.title}</ThemedText>
+          <StopMeta facts={stopFacts(trip, s, 'public', leg)} paidBy={by} />
           {s.notes ? (
             <ThemedText type="small" themeColor="textSecondary">
               {s.notes}
             </ThemedText>
           ) : null}
-          <StopCostText price={stopPrice(trip, s, 'public')} paidBy={by} />
           <TravelerReview review={s.review} by={by} stopTitle={s.title} />
           {originBy ? <TravelerReview review={s.originReview} by={originBy} stopTitle={s.title} origin /> : null}
           {link ? (
@@ -202,7 +231,11 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.three },
   gapTop: { marginTop: Spacing.two },
   notes: { marginTop: Spacing.three, gap: Spacing.two },
-  map: { marginTop: Spacing.three, borderRadius: Radius.lg, overflow: 'hidden' },
+  map: { marginTop: Spacing.three },
+  mapLink: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: Spacing.two },
+  dayDot: { width: 10, height: 10, borderRadius: 5 },
+  // Outlines a stop for a moment after its pin is tapped.
+  flashFrame: { borderWidth: 2, borderColor: 'transparent', borderRadius: Radius.md + 2, margin: -2 },
   stop: { flexDirection: 'row', gap: Spacing.two },
   time: { width: 52 },
   indent: { paddingLeft: 60 },
