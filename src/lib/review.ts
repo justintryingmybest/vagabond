@@ -6,12 +6,15 @@
  * Review notes are public text written by users: cleanReview() keeps them
  * short and plain, and screens show them only as text.
  */
+import { isPhotoRef } from './photos.ts';
 import type { Day, Stop, StopReview, StopVerdict, Trip, TripOrigin } from './types.ts';
 
 /** Longest blurb on a stop or a day, in characters. */
 export const REVIEW_NOTE_MAX = 280;
 /** Longest blurb about a whole trip. */
 export const TRIP_BLURB_MAX = 600;
+/** Most photos of what was ordered on one stop. */
+export const REVIEW_PHOTOS_MAX = 4;
 
 const VERDICTS: StopVerdict[] = ['must', 'skippable'];
 
@@ -41,6 +44,10 @@ export function cleanReview(r: unknown): StopReview | undefined {
   if (VERDICTS.includes(raw.verdict as StopVerdict)) out.verdict = raw.verdict as StopVerdict;
   const note = cleanNote(raw.note);
   if (note) out.note = note;
+  if (Array.isArray(raw.photos)) {
+    const photos = [...new Set(raw.photos.filter(isPhotoRef))].slice(0, REVIEW_PHOTOS_MAX);
+    if (photos.length) out.photos = photos;
+  }
   return Object.keys(out).length ? out : undefined;
 }
 

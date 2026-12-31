@@ -16,3 +16,11 @@ export const siteUrl = (process.env.EXPO_PUBLIC_SITE_URL ?? 'https://tripfork.ap
  * Protection settings. Leave it unset until both keys exist.
  */
 export const turnstileSiteKey = process.env.EXPO_PUBLIC_TURNSTILE_SITE_KEY ?? '';
+
+/**
+ * Public address of the bucket travelers' photos are uploaded to
+ * (migration 0009), ending in "/". Empty without Supabase or over plain http.
+ */
+export const photoUploadsBase = /^https:\/\//.test(supabaseUrl)
+  ? `${supabaseUrl.replace(/\/$/, '')}/storage/v1/object/public/stop-photos/`
+  : '';
