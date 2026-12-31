@@ -4,7 +4,7 @@
  * their account when they sign up.
  */
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { FlightEditor } from '@/components/flight-editor';
@@ -25,6 +25,7 @@ import { extend, extendAfter, lengthCap } from '@/lib/extend';
 import { checkFlight, flightJourneys, flightStop, tripCenter, type MyFlight } from '@/lib/flights';
 import { Blurb } from '@/components/review-ui';
 import { condense, reviewCounts, starText, takeOf, verdictLabel, type CondensePlan } from '@/lib/review';
+import { followReality, hasOutcomes, outcomeCounts, withoutOutcomes } from '@/lib/outcome';
 import { forkTrip, uuid, type AddedStop, type ForkOptions } from '@/lib/trip-ops';
 import type { Trip } from '@/lib/types';
 
@@ -34,6 +35,8 @@ type Draft = MyFlight & { key: string; dayId: string; journeyId?: string };
 export default function ForkScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const page = usePublicTrip(id);
+  // When the travelers marked what they really did, a fork follows that unless asked for the original plan.
+  const [asPlanned, setAsPlanned] = useState(false);
 
   if (page.state === 'loading') {
     return (
@@ -50,10 +53,46 @@ export default function ForkScreen() {
     );
   }
 
-  return <MakeItYours trip={page.trip} authorName={page.author.name} />;
+  const marked = hasOutcomes(page.trip);
+  const trip = !marked ? page.trip : asPlanned ? withoutOutcomes(page.trip) : followReality(page.trip);
+  return (
+    <MakeItYours
+      key={asPlanned ? 'plan' : 'real'}
+      trip={trip}
+      authorName={page.author.name}
+      reality={marked ? <RealityChoice trip={page.trip} authorName={page.author.name} asPlanned={asPlanned} onChange={setAsPlanned} /> : null}
+    />
+  );
 }
 
-function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
+/** Copy what the travelers really did, or the plan they started with. */
+function RealityChoice({
+  trip,
+  authorName,
+  asPlanned,
+  onChange,
+}: {
+  trip: Trip;
+  authorName: string;
+  asPlanned: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  const n = outcomeCounts(trip);
+  const changes = [n.skipped ? `skipped ${n.skipped}` : '', n.swapped ? `swapped ${n.swapped}` : ''].filter(Boolean).join(' and ');
+  if (!changes) return null;
+  return (
+    <Card style={styles.gapBottom}>
+      <ThemedText type="small">
+        {asPlanned
+          ? `Copying ${authorName}’s original plan, from before they ${changes} of its stops.`
+          : `Copying what ${authorName} really did: they ${changes} of the planned stops, so yours starts from the real trip.`}
+      </ThemedText>
+      <TextAction label={asPlanned ? 'Use what they really did' : 'Use their original plan instead'} onPress={() => onChange(!asPlanned)} />
+    </Card>
+  );
+}
+
+function MakeItYours({ trip, authorName, reality }: { trip: Trip; authorName: string; reality?: ReactNode }) {
   const store = useTrips();
   const theme = useTheme();
   const [title, setTitle] = useState(`${trip.title} (my version)`);
@@ -108,7 +147,7 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
     .map((d, i) => ({ id: d.id, label: `Day ${i + 1}`, i }))
     .filter((d) => !droppedDays.has(d.id))
     .map(({ id, label }) => ({ id, label }));
-  const useMine = (j: (typeof journeys)[number]) => {
+  const swapInMine = (j: (typeof journeys)[number]) => {
     setDropped((d) => {
       const next = new Set(d);
       for (const id of j.stopIds) next.delete(id);
@@ -236,6 +275,7 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
           <Blurb text={trip.blurb} by={authorName} />
         </Card>
       ) : null}
+      {reality}
 
       <SectionTitle>Your trip</SectionTitle>
       <Card>
@@ -416,7 +456,7 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
                   <TextAction label="Keep it" onPress={() => dropJourney(j, false)} />
                 ) : (
                   <>
-                    <TextAction label="Use my own flight" onPress={() => useMine(j)} />
+                    <TextAction label="Use my own flight" onPress={() => swapInMine(j)} />
                     <TextAction label="Remove" onPress={() => dropJourney(j, true)} />
                   </>
                 )}

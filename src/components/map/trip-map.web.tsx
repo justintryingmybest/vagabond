@@ -38,6 +38,7 @@ const ring = (pts: LatLng[]) => [...pts, pts[0]].map((p) => [p.lng, p.lat]);
 export function TripMap({
   markers = [],
   showRoute = false,
+  routes = [],
   areas = [],
   draft = [],
   onPress,
@@ -94,7 +95,11 @@ export function TripMap({
           type: 'line',
           source: 'route',
           layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': theme.tint, 'line-width': 3, 'line-opacity': 0.8 },
+          paint: {
+            'line-color': ['coalesce', ['get', 'color'], theme.tint],
+            'line-width': 3,
+            'line-opacity': ['coalesce', ['get', 'opacity'], 0.8],
+          },
         });
         m.addLayer({
           id: 'draft-line',
@@ -143,20 +148,29 @@ export function TripMap({
       ),
     );
     (m.getSource('route') as GeoJSONSource).setData(
-      fc(
-        showRoute && markers.length > 1
+      fc([
+        ...(showRoute && markers.length > 1
           ? [
               {
-                type: 'Feature',
+                type: 'Feature' as const,
                 properties: {},
                 geometry: {
-                  type: 'LineString',
+                  type: 'LineString' as const,
                   coordinates: markers.map((x) => [x.location.lng, x.location.lat]),
                 },
               },
             ]
-          : [],
-      ),
+          : []),
+        // Faint lines first, so the highlighted ones draw on top.
+        ...[...routes]
+          .filter((r) => r.points.length > 1)
+          .sort((a, b) => Number(!!b.faint) - Number(!!a.faint))
+          .map((r) => ({
+            type: 'Feature' as const,
+            properties: { color: r.color, opacity: r.faint ? 0.25 : 0.85 },
+            geometry: { type: 'LineString' as const, coordinates: r.points.map((p) => [p.lng, p.lat]) },
+          })),
+      ]),
     );
     (m.getSource('draft') as GeoJSONSource).setData(
       fc([
@@ -283,7 +297,7 @@ export function TripMap({
       }
     };
     declutter.current();
-  }, [ready, markers, areas, draft, showRoute, theme.tint]);
+  }, [ready, markers, routes, areas, draft, showRoute, theme.tint]);
 
   // Fit the view when the set of things on the map changes.
   const fitMarkers = markers.filter((x) => !x.noFit);

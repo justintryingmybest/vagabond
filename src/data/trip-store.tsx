@@ -20,16 +20,19 @@ import {
   type ReactNode,
 } from 'react';
 
-import { loadCarried, returnCarried, saveCarried, takeCarried } from '@/lib/carry-over';
+import { loadCarried, returnCarried, saveCarried, takeCarried, VISITOR_ID } from '@/lib/carry-over';
 import { supabase } from '@/lib/supabase';
 import { siteUrl } from '@/lib/supabase-config';
 import * as ops from '@/lib/trip-ops';
 import { unpublished } from '@/lib/draft';
-import { setSharePaid, setStopCost, setSuitedFor } from '@/lib/prices';
+import { forgetOffline } from '@/lib/offline-trip';
+import { addStopPhoto, setOutcome } from '@/lib/outcome';
+import { pieceForkOptions, pieceTitle, setForkNote, takeInto, type PiecePick, type PieceTarget } from '@/lib/pieces';
+import { setSharePaid, setStopCost, setStopDuration, setSuitedFor } from '@/lib/prices';
 import { setDayBlurb, setReview, setTripBlurb } from '@/lib/review';
 import { cleanBio } from '@/lib/social';
 import { setTravelMode } from '@/lib/travel';
-import type { Booking, CostEstimate, RecapSettings, Stop, StopReview, TravelMode, Trip, TripAudience, User } from '@/lib/types';
+import type { Booking, CostEstimate, RecapSettings, Stop, StopOutcome, StopReview, TravelMode, Trip, TripAudience, User } from '@/lib/types';
 
 import { useAuth } from './auth';
 import { CURRENT_USER_ID, seedForkCounts, seedRecentForks, seedTrips, users as seedUsers } from './seed';
@@ -61,6 +64,10 @@ type TripStore = {
   updateBooking: (tripId: string, stopId: string, patch: Partial<Booking>) => void;
   /** Rate a stop for the trip (stars, must do or skippable, short note). Undefined clears it. */
   setReview: (tripId: string, stopId: string, review: StopReview | undefined) => void;
+  /** What really happened at a stop: did it, skipped it, swapped it. Undefined clears it. */
+  setOutcome: (tripId: string, stopId: string, outcome: StopOutcome | undefined) => void;
+  /** Add one of the traveler's uploaded photos to a stop. */
+  addStopPhoto: (tripId: string, stopId: string, ref: string) => void;
   /** How the travelers get to a stop from the one before. Undefined goes back to TripFork's guess. */
   setTravelMode: (tripId: string, stopId: string, mode: TravelMode | undefined) => void;
   /** A blurb about a day, for people who fork the trip. Empty clears it. */
@@ -69,6 +76,8 @@ type TripStore = {
   setTripBlurb: (tripId: string, text: string) => void;
   /** A stop's estimated cost. Undefined clears it. */
   setStopCost: (tripId: string, stopId: string, cost: CostEstimate | undefined) => void;
+  /** How long a stop takes, in minutes. Undefined clears it. */
+  setStopDuration: (tripId: string, stopId: string, minutes: number | undefined) => void;
   /** Who the trip suited. */
   setSuitedFor: (tripId: string, list: TripAudience[]) => void;
   /** Author only: show what each traveler paid on the public page. */
@@ -85,6 +94,14 @@ type TripStore = {
    * aren't in this list.
    */
   fork: (src: Trip | string, opts?: ops.ForkOptions) => string | undefined;
+  /**
+   * Take one stop, or whole days, of someone's published trip, credited to
+   * them: into a new trip of yours (a fork of just those pieces), or into one
+   * of your trips. Returns the trip's id.
+   */
+  takePieces: (src: Trip, authorName: string, pick: PiecePick, into: TakeInto) => string | undefined;
+  /** On a fork: a note to the original traveler, shown under their trip once yours is published. Empty clears it. */
+  setForkNote: (tripId: string, text: string) => void;
   /** Add a new trip (e.g. from a proposal) owned by the current user. */
   addTrip: (trip: Omit<Trip, 'id' | 'authorId' | 'members'>) => string;
   /** Add a stop to the end of a day. */
@@ -101,7 +118,33 @@ type TripStore = {
   joinTrip: (code: string) => Promise<string>;
 };
 
+/** Where taken pieces go: a new trip, or one of yours. */
+export type TakeInto = { newTrip: { title?: string; startDate?: string } } | { tripId: string; target: PieceTarget };
+
 const Ctx = createContext<TripStore | null>(null);
+
+/** Take pieces with the store's own fork and edit, so both stores do it the same way. */
+function takePiecesVia(
+  v: TripStore,
+  edit: (tripId: string, fn: (t: Trip) => Trip) => void,
+  src: Trip,
+  authorName: string,
+  pick: PiecePick,
+  into: TakeInto,
+): string | undefined {
+  if ('newTrip' in into) {
+    return v.fork(src, {
+      ...pieceForkOptions(src, pick),
+      authorName,
+      title: into.newTrip.title?.trim() || pieceTitle(src, pick),
+      ...(into.newTrip.startDate ? { startDate: into.newTrip.startDate } : {}),
+    });
+  }
+  // Made once, so a save that's re-applied to a fresher copy gives the same ids.
+  const idBase = `p-${ops.uuid().slice(0, 13)}`;
+  edit(into.tripId, (t) => takeInto(t, src, authorName, pick, into.target, idBase));
+  return into.tripId;
+}
 
 export function TripStoreProvider({ children }: { children: ReactNode }) {
   const auth = useAuth();
@@ -168,7 +211,8 @@ function DemoStore({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<TripStore>(
-    () => ({
+    () => {
+      const v: TripStore = {
       cloud: false,
       loading: false,
       syncError: null,
@@ -187,11 +231,15 @@ function DemoStore({ children }: { children: ReactNode }) {
       toggleSkip: (tripId, stopId) => editTrip(tripId, (t) => ops.toggleSkip(t, stopId, me)),
       updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
       setReview: (tripId, stopId, review) => editTrip(tripId, (t) => setReview(t, stopId, review)),
+      setOutcome: (tripId, stopId, outcome) => editTrip(tripId, (t) => setOutcome(t, stopId, outcome)),
+      addStopPhoto: (tripId, stopId, ref) => editTrip(tripId, (t) => addStopPhoto(t, stopId, ref)),
       setTravelMode: (tripId, stopId, mode) => editTrip(tripId, (t) => setTravelMode(t, stopId, mode)),
       setDayBlurb: (tripId, dayId, text) => editTrip(tripId, (t) => setDayBlurb(t, dayId, text)),
       setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),
+      setForkNote: (tripId, text) => editTrip(tripId, (t) => setForkNote(t, text)),
       setStopCost: (tripId, stopId, cost) => editTrip(tripId, (t) => setStopCost(t, stopId, cost)),
       setSuitedFor: (tripId, list) => editTrip(tripId, (t) => setSuitedFor(t, list)),
+      setStopDuration: (tripId, stopId, minutes) => editTrip(tripId, (t) => setStopDuration(t, stopId, minutes)),
       setSharePaid: (tripId, on) => editTrip(tripId, (t) => setSharePaid(t, on, me)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, me)),
       publish: (tripId) => editTrip(tripId, published),
@@ -221,7 +269,10 @@ function DemoStore({ children }: { children: ReactNode }) {
       joinTrip: async () => {
         throw new Error('Sign in to join a friend’s trip.');
       },
-    }),
+      takePieces: (src, authorName, pick, into) => takePiecesVia(v, editTrip, src, authorName, pick, into),
+    };
+      return v;
+    },
     [trips, own, forkCounts, recentForks, users, me, editTrip],
   );
 
@@ -316,8 +367,8 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
 
   // Load, then reload whenever a trip we can see changes.
   useEffect(() => {
-    load();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    // First load right after the effect, not inside it, so its state updates don't cascade.
+    let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(load, 0);
     const reload = () => {
       clearTimeout(timer);
       timer = setTimeout(load, 400);
@@ -418,6 +469,8 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
 
   // Trips made before signing in (on this device) move into the account once.
   useEffect(() => {
+    // What the visitor kept for offline use stays behind; their account keeps its own.
+    forgetOffline(VISITOR_ID);
     const carried = takeCarried(userId);
     if (!carried.length) return;
     (async () => {
@@ -462,7 +515,8 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
   );
 
   const value = useMemo<TripStore>(
-    () => ({
+    () => {
+      const v: TripStore = {
       cloud: true,
       loading,
       syncError,
@@ -496,11 +550,15 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       toggleSkip: (tripId, stopId) => editTrip(tripId, (t) => ops.toggleSkip(t, stopId, userId)),
       updateBooking: (tripId, stopId, patch) => editTrip(tripId, (t) => ops.updateBooking(t, stopId, patch)),
       setReview: (tripId, stopId, review) => editTrip(tripId, (t) => setReview(t, stopId, review)),
+      setOutcome: (tripId, stopId, outcome) => editTrip(tripId, (t) => setOutcome(t, stopId, outcome)),
+      addStopPhoto: (tripId, stopId, ref) => editTrip(tripId, (t) => addStopPhoto(t, stopId, ref)),
       setTravelMode: (tripId, stopId, mode) => editTrip(tripId, (t) => setTravelMode(t, stopId, mode)),
       setDayBlurb: (tripId, dayId, text) => editTrip(tripId, (t) => setDayBlurb(t, dayId, text)),
       setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),
+      setForkNote: (tripId, text) => editTrip(tripId, (t) => setForkNote(t, text)),
       setStopCost: (tripId, stopId, cost) => editTrip(tripId, (t) => setStopCost(t, stopId, cost)),
       setSuitedFor: (tripId, list) => editTrip(tripId, (t) => setSuitedFor(t, list)),
+      setStopDuration: (tripId, stopId, minutes) => editTrip(tripId, (t) => setStopDuration(t, stopId, minutes)),
       setSharePaid: (tripId, on) => editTrip(tripId, (t) => setSharePaid(t, on, userId)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, userId)),
       publish: (tripId) => editTrip(tripId, published),
@@ -541,7 +599,10 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
         await load();
         return data as string;
       },
-    }),
+      takePieces: (src, authorName, pick, into) => takePiecesVia(v, editTrip, src, authorName, pick, into),
+    };
+      return v;
+    },
     [loading, syncError, notice, userId, me, profiles, enqueue, db, allTrips, stats, editTrip, insertTrip, load],
   );
 

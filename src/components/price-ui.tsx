@@ -9,28 +9,42 @@ import { ThemedText } from '@/components/themed-text';
 import { Card, Pill } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { rateNote } from '@/lib/fx';
 import {
   audienceLabel,
+  categoryLabel,
   formatCost,
   formatTotal,
+  formatTotalPart,
   parseAmount,
-  sourceNote,
+  parseDuration,
+  type CostCategory,
   type CostTotal,
-  type StopPrice,
+  type StopFacts,
   type TripFit,
 } from '@/lib/prices';
+import { formatMinutes } from '@/lib/travel';
 import type { CostEstimate, TripAudience } from '@/lib/types';
 
-/** "≈ €15 per person · estimate" or "€60 each · what they paid". */
-export function StopCostText({ price, paidBy }: { price?: StopPrice; paidBy?: string }) {
-  if (!price) return null;
-  const amount = formatCost(price.cost);
-  const label =
-    price.source === 'paid'
-      ? `${amount}${amount === 'Free' ? '' : ' each'} · ${paidBy ? `what ${paidBy} paid` : 'paid'}`
-      : `≈ ${amount}${amount === 'Free' ? '' : ' per person'} · estimate`;
+/**
+ * A stop's own time and price, together on one quiet line under its title:
+ * "1 h 30 min · ≈ €15–30 per person". Says when a time is TripFork's
+ * estimate, and whose price a paid one is.
+ */
+export function StopMeta({ facts, paidBy }: { facts: StopFacts; paidBy?: string }) {
+  const parts: string[] = [];
+  if (facts.minutes) parts.push(`${facts.minutesFrom === 'estimate' ? 'About ' : ''}${formatMinutes(facts.minutes)}`);
+  const p = facts.price;
+  if (p) {
+    const amount = formatCost(p.cost);
+    if (amount === 'Free') parts.push('Free');
+    else if (p.source === 'paid') parts.push(`${amount} each${paidBy ? `, what ${paidBy} paid` : ', paid'}`);
+    else parts.push(`≈ ${amount} per person`);
+  }
+  if (!parts.length) return null;
+  const label = parts.join(' · ');
   return (
-    <ThemedText type="small" themeColor="textSecondary" accessibilityLabel={`Cost: ${label}`}>
+    <ThemedText type="small" themeColor="textSecondary" accessibilityLabel={`Takes and costs: ${label}${p?.source === 'estimate' ? ' (estimate)' : ''}`}>
       {label}
     </ThemedText>
   );
@@ -42,7 +56,7 @@ export function DayCostText({ total }: { total: CostTotal }) {
   if (!amount) return null;
   return (
     <ThemedText type="small" themeColor="textSecondary" style={styles.dayCost}>
-      {`${total.estimated || total.travel ? 'About ' : ''}${amount} per person this day${total.travel ? ', getting around included' : ''}${total.unpriced ? ` · ${total.unpriced} not priced` : ''}`}
+      {`${total.estimated || total.travel || total.converted.length ? 'About ' : ''}${amount} per person this day`}
     </ThemedText>
   );
 }
@@ -69,7 +83,7 @@ export function TripFitCard({
   return (
     <Card style={styles.fit}>
       <ThemedText type="smallBold">{title}</ThemedText>
-      <Row label="Cost" value={cost ? `${fit.cost.estimated || fit.cost.travel ? 'About ' : ''}${cost} per person` : 'Not priced yet'} note={cost ? sourceNote(fit.cost) : undefined} />
+      {cost ? <CostRows total={fit.cost} amount={cost} /> : <Row label="Cost" value="Not priced yet" />}
       <Row label="Pace" value={`${fit.pace} · about ${fit.stopsPerDay} things a day`} />
       <Row
         label="Walking"
@@ -117,6 +131,49 @@ export function TripFitCard({
   );
 }
 
+const CATEGORIES = Object.keys(categoryLabel) as CostCategory[];
+
+/** One cost per person, what it's made of, and what it leaves out. */
+function CostRows({ total, amount }: { total: CostTotal; amount: string }) {
+  const about = total.estimated || total.travel || total.converted.length;
+  const main = total.totals[0]?.currency;
+  const notes = [
+    total.paid && !total.estimated ? 'What the travelers paid.' : total.paid ? 'Partly what the travelers paid, partly estimates.' : 'Rough estimates.',
+    total.splitFor && total.splitFor > 1 ? `Shared costs like stays and cars are split for ${total.splitFor}.` : '',
+    total.converted.length && main ? `Converted at about ${total.converted.map((c) => rateNote(c, main)).join(', ')}.` : '',
+    `Not included: ${total.unpriced ? `${total.unpriced} stop${total.unpriced > 1 ? 's' : ''} with no price, ` : ''}shopping, tips and extras.`,
+  ].filter(Boolean);
+  return (
+    <View style={styles.row}>
+      <ThemedText type="small" themeColor="textSecondary" style={styles.label}>
+        Cost
+      </ThemedText>
+      <View style={styles.value}>
+        <ThemedText type="smallBold">{`${about ? 'About ' : ''}${amount} per person`}</ThemedText>
+        <View style={styles.breakdown}>
+          {CATEGORIES.map((c) => {
+            const t = total.byCategory[c];
+            if (!t || t.highCents === 0) return null;
+            return (
+              <View key={c} style={styles.line}>
+                <ThemedText type="small" themeColor="textSecondary" style={styles.flex}>
+                  {categoryLabel[c]}
+                </ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  {formatTotalPart(total, t)}
+                </ThemedText>
+              </View>
+            );
+          })}
+        </View>
+        <ThemedText type="small" themeColor="textSecondary" style={styles.fine}>
+          {notes.join(' ')}
+        </ThemedText>
+      </View>
+    </View>
+  );
+}
+
 function Row({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
     <View style={styles.row}>
@@ -138,13 +195,16 @@ function Row({ label, value, note }: { label: string; value: string; note?: stri
 /** Type a stop's rough cost: one number or a range, per person or for the group. */
 export function CostEditor({
   value,
+  duration,
   currency,
   onSave,
   onCancel,
 }: {
   value?: CostEstimate;
+  /** How long the stop takes, in minutes, if set. */
+  duration?: number;
   currency: string;
-  onSave: (cost: CostEstimate | undefined) => void;
+  onSave: (cost: CostEstimate | undefined, minutes: number | undefined) => void;
   onCancel: () => void;
 }) {
   const theme = useTheme();
@@ -153,21 +213,28 @@ export function CostEditor({
   const [high, setHigh] = useState(asText(value?.highCents));
   const [cur, setCur] = useState(value?.currency ?? currency);
   const [per, setPer] = useState<CostEstimate['per']>(value?.per ?? 'person');
+  const [time, setTime] = useState(duration ? formatMinutes(duration) : '');
   const [error, setError] = useState<string | null>(null);
   const input = [styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.background }];
 
   const save = () => {
+    const minutes = time.trim() ? parseDuration(time.replace(/\bh (\d+) min\b/, 'h$1')) : undefined;
+    if (time.trim() && minutes === undefined) return setError('Type how long, like 90 min or 1.5 h.');
+    if (!low.trim()) return onSave(undefined, minutes);
     const lowCents = parseAmount(low);
     if (lowCents === undefined) return setError('Type a cost, like 15 or 15.50.');
     const highCents = high.trim() ? parseAmount(high) : undefined;
     if (high.trim() && (highCents === undefined || highCents < lowCents)) return setError('The “up to” amount should be a number above the first.');
     const code = cur.trim().toUpperCase();
     if (!/^[A-Z]{3}$/.test(code)) return setError('Use a 3-letter currency code, like EUR or USD.');
-    onSave({ lowCents, ...(highCents && highCents > lowCents ? { highCents } : {}), currency: code, per });
+    onSave({ lowCents, ...(highCents && highCents > lowCents ? { highCents } : {}), currency: code, per }, minutes);
   };
 
   return (
     <View style={styles.editor}>
+      <ThemedText type="smallBold">How long it takes</ThemedText>
+      <TextInput value={time} onChangeText={setTime} placeholder="e.g. 90 min or 2 h" placeholderTextColor={theme.textSecondary} accessibilityLabel="How long it takes" style={[input, styles.time]} />
+      <ThemedText type="smallBold">Rough cost</ThemedText>
       <View style={styles.amounts}>
         <TextInput value={low} onChangeText={setLow} inputMode="decimal" placeholder="15" placeholderTextColor={theme.textSecondary} accessibilityLabel="Cost" style={[input, styles.amount]} />
         <ThemedText type="small" themeColor="textSecondary">
@@ -190,7 +257,7 @@ export function CostEditor({
       ) : null}
       <View style={styles.actions}>
         <TextAction label="Save" onPress={save} />
-        {value ? <TextAction label="Remove" onPress={() => onSave(undefined)} /> : null}
+        {value || duration ? <TextAction label="Clear both" onPress={() => onSave(undefined, undefined)} /> : null}
         <TextAction label="Cancel" onPress={onCancel} />
       </View>
     </View>
@@ -234,6 +301,11 @@ const styles = StyleSheet.create({
   amounts: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' },
   input: { borderWidth: 1, borderRadius: 14, fontFamily: 'PlusJakartaSans_500Medium', paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, fontSize: 16 },
   amount: { width: 96 },
+  time: { maxWidth: 220 },
+  breakdown: { gap: 1, marginTop: 2 },
+  line: { flexDirection: 'row', gap: Spacing.two },
+  flex: { flex: 1 },
+  fine: { fontSize: 12, lineHeight: 17, marginTop: 2 },
   currency: { width: 72 },
   toggle: { borderWidth: 1.5, borderRadius: 999, paddingHorizontal: Spacing.three, paddingVertical: 6, minHeight: 36, justifyContent: 'center' },
   actions: { flexDirection: 'row', gap: Spacing.four },

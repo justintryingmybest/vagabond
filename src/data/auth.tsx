@@ -9,6 +9,8 @@ import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { deleteAllMyPhotos } from '@/lib/photo-upload';
+import { clearOffline } from '@/lib/offline-trip';
+import { dropAppOffline } from '@/lib/offline-shell';
 import { supabase } from '@/lib/supabase';
 import { siteUrl } from '@/lib/supabase-config';
 
@@ -60,6 +62,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s);
       if (event === 'PASSWORD_RECOVERY') setRecovering(true);
+      // Signed out here or in another tab: trips kept for offline use go too.
+      if (event === 'SIGNED_OUT') clearOffline();
     });
     return () => data.subscription.unsubscribe();
   }, []);
@@ -95,6 +99,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { error: null, needsConfirmation: !data.session };
       },
       signOut: async () => {
+        // Trips kept on this device for offline use go with the session.
+        clearOffline();
+        void dropAppOffline();
         await supabase?.auth.signOut();
       },
       sendPasswordReset: async (email, captchaToken) => {
@@ -119,6 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { error } = await supabase.rpc('delete_my_account');
         if (error) return error.message;
         // The account is gone; clear the saved session on this device too.
+        clearOffline();
         await supabase.auth.signOut({ scope: 'local' });
         return null;
       },

@@ -6,8 +6,9 @@
  * Review notes are public text written by users: cleanReview() keeps them
  * short and plain, and screens show them only as text.
  */
+import { cleanPieceText } from './pieces.ts';
 import { isPhotoRef } from './photos.ts';
-import { cleanAudience, cleanCost } from './prices.ts';
+import { cleanAudience, cleanCost, cleanDuration } from './prices.ts';
 import type { Day, Stop, StopReview, StopVerdict, Trip, TripOrigin } from './types.ts';
 
 /** Longest blurb on a stop or a day, in characters. */
@@ -126,7 +127,8 @@ export function cleanTripText(t: Trip): Trip {
       ...(db ? { blurb: db } : {}),
       ...(dob ? { originBlurb: dob } : {}),
       stops: day.stops.map((st) => {
-        const { review, originReview, cost: rawCost, paid: rawPaid, ...s } = st;
+        const { review, originReview, cost: rawCost, paid: rawPaid, durationMin: rawDur, ...s } = st;
+        const durationMin = cleanDuration(rawDur);
         const r = cleanReview(review);
         const or = cleanReview(originReview);
         const cost = cleanCost(rawCost);
@@ -137,11 +139,13 @@ export function cleanTripText(t: Trip): Trip {
           ...(or ? { originReview: or } : {}),
           ...(cost ? { cost } : {}),
           ...(paid ? { paid } : {}),
+          ...(durationMin ? { durationMin } : {}),
         };
       }),
     };
   });
-  return out;
+  // Credits for pieces taken from other trips, and the note to the original traveler.
+  return cleanPieceText(out);
 }
 
 /**
@@ -165,7 +169,8 @@ export function carryToFork(src: Trip, copy: Trip, srcAuthorName: string): Trip 
     const { blurb, originBlurb, ...day } = d;
     void [blurb, originBlurb];
     const from = srcDays.get(d.id);
-    const ob = cleanNote(own ? from?.blurb : from?.originBlurb);
+    // A day taken whole from a third trip keeps that traveler's blurb, credited by its `from`.
+    const ob = cleanNote(own && !from?.from ? from?.blurb : from?.originBlurb);
     return {
       ...day,
       ...(ob ? { originBlurb: ob } : {}),
@@ -173,7 +178,8 @@ export function carryToFork(src: Trip, copy: Trip, srcAuthorName: string): Trip 
         const { review, originReview, ...s } = st;
         void [review, originReview];
         const f = srcStops.get(st.id);
-        const or = cleanReview(own ? f?.review : f?.originReview);
+        // Likewise a stop taken from a third trip keeps that traveler's rating.
+        const or = cleanReview(own && !f?.from ? f?.review : f?.originReview);
         return { ...s, ...(or ? { originReview: or } : {}) };
       }),
     };

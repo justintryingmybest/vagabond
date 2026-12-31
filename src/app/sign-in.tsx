@@ -18,6 +18,7 @@ const REASONS: Record<string, string> = {
   publish: 'Create a free account to publish your trip, so anyone with the link can see it and fork it.',
   invite: 'Create a free account to invite friends. They can join your trip and plan it with you.',
   photos: 'Create a free account to add photos of what you ordered. They’re shown with your rating, and travelers who fork your trip see them too.',
+  ask: 'Create a free account to ask travelers about their trips. Answers show on the trip for everyone.',
   save: 'Create a free account to keep your trips on every device and plan them with friends.',
 };
 

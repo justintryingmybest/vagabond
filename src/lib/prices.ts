@@ -10,8 +10,9 @@
  * There's no exchange-rate source, so totals in different currencies are
  * kept apart ("€420 + $80") rather than converted.
  */
+import { convertCost, tripCurrency as localCurrency } from './fx.ts';
 import { distanceKm } from './geo.ts';
-import { sumTravelCost, tripLegs, type Leg } from './travel.ts';
+import { minutesInNotes, sumTravelCost, tripLegs, type Leg } from './travel.ts';
 import type { CostEstimate, Stop, Trip, TripAudience } from './types.ts';
 
 export type CostSource = 'paid' | 'estimate';
@@ -21,9 +22,24 @@ export type StopPrice = { cost: CostEstimate; source: CostSource };
 export type PriceView = 'member' | 'public';
 
 export type CurrencyTotal = { currency: string; lowCents: number; highCents: number };
+export type CostCategory = 'flights' | 'stays' | 'doing' | 'around';
+export const categoryLabel: Record<CostCategory, string> = {
+  flights: 'Flights',
+  stays: 'Places to stay',
+  doing: 'Food and things to do',
+  around: 'Getting around',
+};
 export type CostTotal = {
-  /** Per person, one entry per currency, biggest first. */
+  /**
+   * Per person. Normally one entry, in the trip's currency, with other
+   * currencies converted at the approximate rates in fx.ts. A currency with
+   * no rate there stays as its own entry.
+   */
   totals: CurrencyTotal[];
+  /** The same total split by what it's for, in the trip's currency. */
+  byCategory: Partial<Record<CostCategory, CurrencyTotal>>;
+  /** Currencies that were converted into the trip's, for the "approximate rate" note. */
+  converted: string[];
   paid: number;
   estimated: number;
   /** Stops with no cost at all, so people know the total is partial. */
@@ -49,6 +65,26 @@ export function cleanCost(x: unknown): CostEstimate | undefined {
   const out: CostEstimate = { lowCents: low, currency: c.currency, per: c.per };
   if (ok(c.highCents) && Math.round(c.highCents) > low) out.highCents = Math.round(c.highCents);
   return out;
+}
+
+/** Longest a single stop can take: three days, in minutes. */
+const MAX_DURATION = 3 * 24 * 60;
+
+/** A stop's duration from untrusted input, in whole minutes, or undefined. */
+export function cleanDuration(x: unknown): number | undefined {
+  if (typeof x !== 'number' || !Number.isFinite(x)) return undefined;
+  const m = Math.round(x);
+  return m >= 5 && m <= MAX_DURATION ? m : undefined;
+}
+
+/** "90", "90 min", "1.5 h", "1h30" or "2 hours" typed by a person, in minutes. */
+export function parseDuration(text: string): number | undefined {
+  const t = text.trim().toLowerCase();
+  if (!t) return undefined;
+  const hm = /^(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hours?)\s*(?:(\d+)\s*(?:m|min|mins|minutes?)?)?$/.exec(t);
+  if (hm) return cleanDuration(Number(hm[1]) * 60 + Number(hm[2] ?? 0));
+  const m = /^(\d+)\s*(?:m|min|mins|minutes?)?$/.exec(t);
+  return m ? cleanDuration(Number(m[1])) : undefined;
 }
 
 const AUDIENCES: TripAudience[] = ['solo', 'couples', 'friends', 'families', 'budget'];
@@ -101,6 +137,8 @@ export function stopPrice(trip: Trip, s: Stop, view: PriceView): StopPrice | und
   }
   const shared = cleanCost(s.paid);
   if (shared) return { cost: perPerson(shared, 1), source: 'paid' };
+  // Skipped or swapped on the trip (src/lib/outcome.ts): the estimate was for something they didn't do.
+  if (s.outcome && s.outcome.status !== 'done') return undefined;
   const est = cleanCost(s.cost);
   if (est) return { cost: perPerson(est, travelerCount(trip, view)), source: 'estimate' };
   // A listed price on something not booked yet (a tour's ticket) is private like any booking, but a fine estimate for members.
@@ -124,28 +162,45 @@ function sum(prices: CostEstimate[]): CurrencyTotal[] {
   return [...by.values()].sort((a, b) => b.highCents - a.highCents);
 }
 
+export function categoryOf(s: Stop): CostCategory {
+  return s.kind === 'flight' ? 'flights' : s.kind === 'lodging' ? 'stays' : s.kind === 'transit' ? 'around' : 'doing';
+}
+
 function total(trip: Trip, stops: Stop[], view: PriceView, extras: CostEstimate[]): CostTotal {
-  const out: CostTotal = { totals: [], paid: 0, estimated: 0, unpriced: 0 };
-  const costs: CostEstimate[] = [];
+  const out: CostTotal = { totals: [], byCategory: {}, converted: [], paid: 0, estimated: 0, unpriced: 0 };
+  const main = localCurrency(trip);
+  const costs: { cost: CostEstimate; cat: CostCategory }[] = [];
   for (const s of stops.filter(counted)) {
     const p = stopPrice(trip, s, view);
     if (p?.source === 'estimate' && cleanCost(s.cost)?.per === 'group') out.splitFor = travelerCount(trip, view);
     if (!p) out.unpriced++;
     else {
-      costs.push(p.cost);
+      costs.push({ cost: p.cost, cat: categoryOf(s) });
       if (p.source === 'paid') out.paid++;
       else out.estimated++;
     }
   }
   for (const e of extras) {
     const c = cleanCost(e);
-    if (c) out.travel = true;
     if (c) {
-      costs.push(perPerson(c, travelerCount(trip, view)));
+      out.travel = true;
+      costs.push({ cost: perPerson(c, travelerCount(trip, view)), cat: 'around' });
       if (c.per === 'group') out.splitFor = travelerCount(trip, view);
     }
   }
-  out.totals = sum(costs);
+  // One currency where the rates allow it.
+  const inMain = costs.map(({ cost, cat }) => {
+    if (cost.currency === main) return { cost, cat };
+    const c = convertCost(cost, main);
+    if (!c) return { cost, cat };
+    if (!out.converted.includes(cost.currency)) out.converted.push(cost.currency);
+    return { cost: c, cat };
+  });
+  out.totals = sum(inMain.map((x) => x.cost));
+  for (const cat of Object.keys(categoryLabel) as CostCategory[]) {
+    const t = sum(inMain.filter((x) => x.cat === cat && x.cost.currency === main).map((x) => x.cost))[0];
+    if (t) out.byCategory[cat] = t;
+  }
   return out;
 }
 
@@ -221,10 +276,15 @@ function roughen(c: CurrencyTotal): CurrencyTotal {
   };
 }
 
-/** "€420–600 + $80", or undefined when nothing is priced. Totals with estimates are rounded. */
+/** "€420–600", or undefined when nothing is priced. Totals with estimates or conversions are rounded. */
 export function formatTotal(t: CostTotal): string | undefined {
   if (!t.totals.length) return undefined;
-  return t.totals.map((c) => formatCost(t.estimated || t.travel ? roughen(c) : c)).join(' + ');
+  return t.totals.map((c) => formatTotalPart(t, c)).join(' + ');
+}
+
+/** One amount of a total, rounded like the total. */
+export function formatTotalPart(t: CostTotal, c: CurrencyTotal): string {
+  return formatCost(t.estimated || t.travel || t.converted.length ? roughen(c) : c);
 }
 
 /** Where a total's numbers came from, in plain words. */
@@ -270,7 +330,10 @@ export function walkKm(stops: Stop[]): number {
 }
 
 export function tripFit(trip: Trip, view: PriceView, travel?: (dayIndex: number) => CostEstimate | undefined): TripFit {
-  const days = trip.days.filter((d) => d.stops.some((s) => DOING.includes(s.kind)));
+  // Pace and walking as the trip really went: stops the travelers skipped don't count.
+  const days = trip.days
+    .map((d) => ({ ...d, stops: d.stops.filter((s) => s.outcome?.status !== 'skipped') }))
+    .filter((d) => d.stops.some((s) => DOING.includes(s.kind)));
   const n = Math.max(1, days.length);
   const doing = days.reduce((k, d) => k + d.stops.filter((s) => DOING.includes(s.kind)).length, 0) / n;
   const walk = days.reduce((k, d) => k + walkKm(d.stops), 0) / n;
@@ -318,31 +381,7 @@ export function setSharePaid(t: Trip, on: boolean, me: string): Trip {
   return on ? { ...rest, sharePaid: true } : rest;
 }
 
-const COUNTRY_CURRENCY: Record<string, string> = {
-  'United States': 'USD',
-  Canada: 'CAD',
-  Mexico: 'MXN',
-  'United Kingdom': 'GBP',
-  Japan: 'JPY',
-  Switzerland: 'CHF',
-  Serbia: 'RSD',
-  Australia: 'AUD',
-  Thailand: 'THB',
-  ...Object.fromEntries(
-    ['Croatia', 'Germany', 'Portugal', 'Spain', 'Italy', 'France', 'Greece', 'Netherlands', 'Austria', 'Ireland', 'Belgium', 'Slovenia', 'Montenegro'].map((c) => [c, 'EUR']),
-  ),
-};
-
-/** The currency a new cost on this trip most likely uses: the one already used most, else the country's. */
-export function tripCurrency(trip: Trip): string {
-  const seen = new Map<string, number>();
-  for (const s of trip.days.flatMap((d) => d.stops)) {
-    const c = cleanCost(s.cost)?.currency ?? (s.booking.priceCents ? s.booking.currency : undefined);
-    if (c) seen.set(c, (seen.get(c) ?? 0) + 1);
-  }
-  const top = [...seen].sort((a, b) => b[1] - a[1])[0]?.[0];
-  return top ?? COUNTRY_CURRENCY[trip.country] ?? 'USD';
-}
+export { tripCurrency } from './fx.ts';
 
 /** "15", "15.50" or "1,200" typed by a person, in cents; undefined if it isn't a number. */
 export function parseAmount(text: string): number | undefined {
@@ -350,4 +389,50 @@ export function parseAmount(text: string): number | undefined {
   if (!/^\d+(\.\d{1,2})?$/.test(t)) return undefined;
   const cents = Math.round(Number(t) * 100);
   return cents <= MAX_CENTS ? cents : undefined;
+}
+
+/** Set or clear (undefined) how long a stop takes. */
+export function setStopDuration(t: Trip, stopId: string, minutes: number | undefined): Trip {
+  const clean = cleanDuration(minutes);
+  return {
+    ...t,
+    days: t.days.map((d) => ({
+      ...d,
+      stops: d.stops.map((s) => {
+        if (s.id !== stopId) return s;
+        const { durationMin: old, ...rest } = s;
+        void old;
+        return clean ? { ...rest, durationMin: clean } : rest;
+      }),
+    })),
+  };
+}
+
+// What a stop takes ------------------------------------------------------------
+
+/** A stop's own time and price, shown together on the stop. */
+export type StopFacts = {
+  minutes?: number;
+  /** 'set' by the travelers, from their 'notes', or TripFork's 'estimate' from distance. */
+  minutesFrom?: 'set' | 'notes' | 'estimate';
+  price?: StopPrice;
+};
+
+/**
+ * How long a stop takes and what it costs. `leg` is the way into the stop:
+ * when the stop is itself the journey (a ferry, a drive to the next town),
+ * its time and any cost estimate belong to the stop, not the gap before it.
+ */
+export function stopFacts(trip: Trip, s: Stop, view: PriceView, leg?: Leg): StopFacts {
+  const out: StopFacts = {};
+  const journey = leg?.type === 'journey' ? leg : undefined;
+  const set = cleanDuration(s.durationMin);
+  const noted = s.kind === 'transit' ? minutesInNotes(s.notes) : undefined;
+  if (set) Object.assign(out, { minutes: set, minutesFrom: 'set' });
+  else if (journey?.minutes) Object.assign(out, { minutes: journey.minutes, minutesFrom: journey.minutesFrom === 'traveler' ? 'notes' : 'estimate' });
+  else if (noted) Object.assign(out, { minutes: noted, minutesFrom: 'notes' });
+  const price = stopPrice(trip, s, view);
+  if (price) out.price = price;
+  else if (journey?.cost) out.price = { cost: perPerson(journey.cost, travelerCount(trip, view)), source: 'estimate' };
+  return out;
 }

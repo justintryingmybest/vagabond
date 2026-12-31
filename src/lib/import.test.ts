@@ -158,10 +158,36 @@ test('numbered days follow the start date, and can be moved', () => {
   assert.deepEqual(shiftDraft(d, '2025-07-10').days.map((x) => x.date), ['2025-07-10', '2025-07-11']);
 });
 
+test('without any dates, the draft asks for the first day', () => {
+  const d = draftFromText(parseItinerary('Day 1\n- Alfama in Lisbon\nDay 2\n- Sintra tour'), { today: '2026-12-31' });
+  assert.equal(d.datesUnknown, true);
+  assert.match(draftProblem(d)!, /Pick the day/);
+  const picked = shiftDraft(d, '2025-05-01');
+  assert.equal(picked.datesUnknown, undefined);
+  assert.deepEqual(picked.days.map((x) => x.date), ['2025-05-01', '2025-05-02']);
+  assert.equal(draftProblem(picked), null);
+  // Picking today itself counts too.
+  assert.equal(shiftDraft(d, d.days[0].date).datesUnknown, undefined);
+  // Dated photos settle it.
+  const withPhotos = addPhotos(d, [{ id: 'x', takenAt: '2024-09-10T11:00' }], { usePlaces: true, today: '2026-12-31' });
+  assert.equal(withPhotos.datesUnknown, undefined);
+  assert.equal(withPhotos.days[0].date, '2024-09-10');
+  assert.deepEqual(withPhotos.days[0].stops[0].photoIds, ['x']);
+  // Photos with no dates at all don't.
+  const undated = addPhotos({ title: 'My trip', destination: '', country: '', days: [] }, [{ id: 'y' }], { usePlaces: true, today: '2026-12-31' });
+  assert.equal(undated.datesUnknown, true);
+  // Dated text never asks.
+  assert.equal(draftFromText(parseItinerary(NOTES), { today: '2026-12-31' }).datesUnknown, undefined);
+});
+
 test('ambiguous city names only count when capitalized', () => {
   assert.equal(findCity('Ferry to Split')?.city, 'Split');
   assert.equal(findCity('we split the bill'), undefined);
   assert.equal(findCity('Dinner in Munich')?.country, 'Germany');
+  assert.equal(findCity('Louvre in Paris')?.city, 'Paris');
+  // London sits between its airports, not at Gatwick.
+  const london = findCity('Tower of London')!.location;
+  assert.ok(london.lat > 51.2 && london.lat < 51.5);
 });
 
 test('reads calendar files, with places', () => {

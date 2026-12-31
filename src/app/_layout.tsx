@@ -92,6 +92,7 @@ function Routes() {
       {/* Public trip pages and forking work signed out. */}
       <Stack.Screen name="t/[slug]" options={{ title: 'Trip', headerBackTitle: 'Back' }} />
       <Stack.Screen name="fork/[id]" options={{ title: 'Fork this trip', headerBackTitle: 'Back' }} />
+      <Stack.Screen name="take/[id]" options={{ title: 'Take part of a trip', headerBackTitle: 'Back' }} />
       <Stack.Screen name="u/[handle]" options={{ title: 'Traveler', headerBackTitle: 'Back' }} />
       <Stack.Screen name="import" options={{ title: 'Add a past trip', headerBackTitle: 'Back' }} />
     </Stack>
