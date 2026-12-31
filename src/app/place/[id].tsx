@@ -22,6 +22,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTrips } from '@/data/trip-store';
+import { tripPowers } from '@/components/shared-draft';
 import { useTheme } from '@/hooks/use-theme';
 import { places, type PlaceDetails } from '@/integrations';
 import { openAt } from '@/integrations/sample/build';
@@ -254,9 +255,10 @@ function AddToTrip({ place, onDone }: { place: PlaceDetails; onDone: () => void 
   const theme = useTheme();
   const [openTrip, setOpenTrip] = useState<string | null>(null);
   const [added, setAdded] = useState<{ tripId: string; label: string } | null>(null);
-  const mine = store.trips.filter((t) =>
-    t.members.some((m) => m.userId === store.currentUserId && (m.role === 'owner' || m.role === 'editor')),
-  );
+  // Trips you're on and still planning. Where you can only suggest (or the plan is locked), it goes in as a suggestion.
+  const mine = store.trips.filter((t) => t.members.some((m) => m.userId === store.currentUserId) && !t.publishedAt);
+  const suggestOnly = (t: (typeof mine)[number]) => !tripPowers(t, store.currentUserId).canChangePlan;
+  const [error, setError] = useState<string | null>(null);
 
   if (added) {
     return (
@@ -297,6 +299,7 @@ function AddToTrip({ place, onDone }: { place: PlaceDetails; onDone: () => void 
   return (
     <Card>
       <ThemedText type="smallBold">Add {place.name} to…</ThemedText>
+      {error ? <ThemedText type="small" themeColor="warning">{error}</ThemedText> : null}
       {mine.map((t) => (
         <View key={t.id}>
           <Pressable
@@ -315,9 +318,19 @@ function AddToTrip({ place, onDone }: { place: PlaceDetails; onDone: () => void 
                 <Pressable
                   key={d.id}
                   accessibilityRole="button"
-                  onPress={() => {
-                    store.addStop(t.id, d.id, stopFromPlace(place));
-                    setAdded({ tripId: t.id, label: `Day ${i + 1} of ${t.title}` });
+                  onPress={async () => {
+                    const label = `Day ${i + 1} of ${t.title}`;
+                    if (!suggestOnly(t)) {
+                      store.addStop(t.id, d.id, stopFromPlace(place));
+                      return setAdded({ tripId: t.id, label });
+                    }
+                    const s = stopFromPlace(place);
+                    try {
+                      await store.suggestStop(t.id, d.id, { title: s.title, kind: s.kind, location: s.location, tags: s.tags, ...(s.placeId ? { placeId: s.placeId } : {}) });
+                      setAdded({ tripId: t.id, label: `${label} as a suggestion for the group` });
+                    } catch (e) {
+                      setError((e as Error).message);
+                    }
                   }}
                   style={[styles.pick, styles.day, { backgroundColor: theme.background }]}>
                   <ThemedText type="small">

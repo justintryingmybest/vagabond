@@ -3,6 +3,7 @@
  */
 import { takeInto } from '@/lib/pieces';
 import { forkTrip } from '@/lib/trip-ops';
+import type { PlanAnswers, Suggestion } from '@/lib/group';
 import type { Stop, Trip, User } from '@/lib/types';
 
 import { californiaTrip } from './examples/california';
@@ -48,7 +49,8 @@ const baseTrips: Trip[] = [
     members: [
       { userId: 'u-me', role: 'owner' },
       { userId: 'u-sam', role: 'editor' },
-      { userId: 'u-alex', role: 'editor' },
+      { userId: 'u-alex', role: 'viewer' },
+      { userId: 'u-maya', role: 'viewer' },
     ],
     days: [
       {
@@ -465,4 +467,59 @@ export const seedRecentForks: Record<string, number> = {
   't-primavera': 6,
   't-lisbon-alex': 4,
   't-kyoto': 1,
+};
+
+/** Planning together in the demo: each traveler's answers, and suggested stops. */
+export type DemoGroup = { answers: Record<string, PlanAnswers>; suggestions: Suggestion[] };
+
+const april = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => `2027-04-${String(from + i).padStart(2, '0')}`);
+
+/** The Lisbon sample: three of four have answered, and Alex's suggestion splits the group. */
+export const seedGroups: Record<string, DemoGroup> = {
+  't-lisbon': {
+    answers: {
+      'u-me': { freeDays: [...april(9, 11), ...april(15, 18)], home: 'BOS', pace: 'balanced', interests: ['culinary', 'outdoors', 'history'], budget: 2 },
+      'u-sam': {
+        freeDays: [...april(2, 4), ...april(15, 18), ...april(23, 25)],
+        home: 'SFO',
+        pace: 'relaxed',
+        interests: ['nightlife', 'culinary'],
+        mustDo: 'Sintra day trip',
+        avoid: 'No 6am starts',
+        budget: 2,
+      },
+      'u-alex': {
+        freeDays: [...april(3, 4), ...april(8, 11), ...april(14, 19)],
+        home: 'BOS',
+        pace: 'relaxed',
+        interests: ['museums', 'art', 'culinary'],
+        avoid: 'Long hikes',
+        budget: 1,
+      },
+    },
+    suggestions: [
+      {
+        id: 'g-fado',
+        byId: 'u-alex',
+        dayId: 'd2',
+        stop: { title: 'Fado dinner in Alfama', kind: 'food', location: { lat: 38.7114, lng: -9.13 }, tags: ['culinary'], startTime: '21:00' },
+        insteadOf: 's7',
+        up: ['u-alex'],
+        down: ['u-sam'],
+        status: 'open',
+        createdAt: '2026-12-30T18:00:00Z',
+      },
+      {
+        id: 'g-sunset',
+        byId: 'u-alex',
+        dayId: 'd1',
+        stop: { title: 'Sunset at Miradouro da Senhora do Monte', kind: 'place', location: { lat: 38.7193, lng: -9.1326 }, tags: ['outdoors'], startTime: '19:30' },
+        up: ['u-alex', 'u-sam'],
+        down: [],
+        status: 'open',
+        createdAt: '2026-12-30T18:05:00Z',
+      },
+    ],
+  },
 };

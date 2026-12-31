@@ -88,6 +88,8 @@ function Routes() {
         <Stack.Screen name="sign-in" options={{ title: '', headerBackTitle: 'Back' }} />
       </Stack.Protected>
       <Stack.Screen name="join/[code]" options={{ title: 'Join trip', headerBackTitle: 'Back' }} />
+      <Stack.Screen name="group/new" options={{ title: 'New trip', headerBackTitle: 'Back' }} />
+      <Stack.Screen name="group/[id]" options={{ title: 'Plan together', headerBackTitle: 'Back' }} />
       <Stack.Screen name="reset-password" options={{ title: 'Reset password' }} />
       {/* Public trip pages and forking work signed out. */}
       <Stack.Screen name="t/[slug]" options={{ title: 'Trip', headerBackTitle: 'Back' }} />
