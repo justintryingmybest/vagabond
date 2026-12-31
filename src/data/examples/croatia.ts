@@ -208,6 +208,7 @@ export const croatiaTrip: Trip = {
       stops: [
         stop({
           id: 'hr5a',
+          review: { verdict: 'must' },
           title: 'Explore Diocletian’s Palace and the old town',
           kind: 'place',
           location: P.splitOldTown,
@@ -236,6 +237,7 @@ export const croatiaTrip: Trip = {
       stops: [
         stop({
           id: 'hr6a',
+          review: { verdict: 'must' },
           title: 'Plitvice Lakes day trip with Pomalo Tours',
           kind: 'excursion',
           location: P.plitvice,
@@ -272,6 +274,7 @@ export const croatiaTrip: Trip = {
         }),
         stop({
           id: 'hr7c',
+          review: { verdict: 'must' },
           title: 'Sunset at the Fortress (Fortica)',
           kind: 'place',
           location: P.fortica,
@@ -296,6 +299,7 @@ export const croatiaTrip: Trip = {
       stops: [
         stop({
           id: 'hr8a',
+          review: { verdict: 'must' },
           title: 'Speedboat island hopping',
           kind: 'excursion',
           location: P.hvarHarbour,
@@ -306,6 +310,7 @@ export const croatiaTrip: Trip = {
         }),
         stop({
           id: 'hr8b',
+          review: { verdict: 'skippable' },
           title: 'Hula Hula beach bar',
           kind: 'food',
           location: P.hulaHula,
@@ -346,6 +351,7 @@ export const croatiaTrip: Trip = {
       stops: [
         stop({
           id: 'hr10a',
+          review: { verdict: 'skippable' },
           title: 'Panorama Restaurant, top of the cable car',
           kind: 'food',
           location: P.srd,
@@ -389,6 +395,7 @@ export const croatiaTrip: Trip = {
       stops: [
         stop({
           id: 'hr11a',
+          review: { verdict: 'must' },
           title: 'Walk the city walls early',
           kind: 'place',
           location: P.pileGate,
@@ -399,6 +406,7 @@ export const croatiaTrip: Trip = {
         }),
         stop({
           id: 'hr11b',
+          review: { verdict: 'skippable' },
           title: 'Beach club',
           kind: 'place',
           location: P.copacabana,

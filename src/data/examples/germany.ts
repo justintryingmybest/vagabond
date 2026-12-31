@@ -78,6 +78,7 @@ export const germanyTrip: Trip = {
         }),
         stop({
           id: 'de2c',
+          review: { verdict: 'must' },
           title: 'Coffee and Cologne Cathedral',
           kind: 'place',
           location: P.koelnDom,
@@ -145,6 +146,7 @@ export const germanyTrip: Trip = {
         }),
         stop({
           id: 'de6d',
+          review: { verdict: 'skippable' },
           title: 'Dinner at the Hofbräuhaus',
           kind: 'food',
           location: P.hofbraeuhaus,
@@ -161,6 +163,7 @@ export const germanyTrip: Trip = {
       stops: [
         stop({
           id: 'de7a',
+          review: { verdict: 'skippable' },
           title: 'Linderhof Palace',
           kind: 'excursion',
           location: P.linderhof,
@@ -172,6 +175,7 @@ export const germanyTrip: Trip = {
         }),
         stop({
           id: 'de7b',
+          review: { verdict: 'must' },
           title: 'Neuschwanstein Castle',
           kind: 'place',
           location: P.neuschwanstein,
@@ -189,6 +193,7 @@ export const germanyTrip: Trip = {
         stop({ id: 'de8a', title: 'Heilig-Geist-Kirche', kind: 'place', location: P.heiligGeist, startTime: '10:00', tags: ['history'], photos: [photo('heilig-geist')] }),
         stop({
           id: 'de8b',
+          review: { verdict: 'must' },
           title: 'Oktoberfest at the Theresienwiese',
           kind: 'place',
           location: P.wiesn,
@@ -224,6 +229,7 @@ export const germanyTrip: Trip = {
         stop({ id: 'de10a', title: 'Brunch with friends', kind: 'food', location: P.roemer, startTime: '11:00', tags: ['culinary'] }),
         stop({
           id: 'de10b',
+          review: { verdict: 'must' },
           title: 'Eintracht Frankfurt vs Bayern München',
           kind: 'excursion',
           location: P.stadium,

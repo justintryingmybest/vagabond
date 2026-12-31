@@ -62,6 +62,7 @@ export const californiaTrip: Trip = {
         stop({ id: 'ca1b', title: 'Pick up the rental car', kind: 'transit', location: P.san, startTime: '10:00', booking: usd('CAR1', 'Sample rental car, SAN pickup, LAX return', 280) }),
         stop({
           id: 'ca1c',
+          review: { verdict: 'skippable' },
           title: 'Balboa Park',
           kind: 'place',
           location: P.balboa,
@@ -72,6 +73,7 @@ export const californiaTrip: Trip = {
         }),
         stop({
           id: 'ca1d',
+          review: { verdict: 'must' },
           title: 'Sunset Cliffs at golden hour',
           kind: 'place',
           location: P.sunsetCliffs,
@@ -108,6 +110,7 @@ export const californiaTrip: Trip = {
         stop({ id: 'ca3a', title: 'Drive to Joshua Tree', kind: 'transit', location: P.skullRock, startTime: '07:30', notes: 'About 2.5 hours from San Diego.' }),
         stop({
           id: 'ca3b',
+          review: { verdict: 'must' },
           title: 'Joshua Tree National Park',
           kind: 'place',
           location: P.skullRock,
@@ -119,6 +122,7 @@ export const californiaTrip: Trip = {
         stop({ id: 'ca3c', title: 'Check in, Palm Springs', kind: 'lodging', location: P.palmSprings, startTime: '16:00' }),
         stop({
           id: 'ca3d',
+          review: { verdict: 'skippable' },
           title: 'Dinner downtown in Palm Springs',
           kind: 'food',
           location: P.palmSprings,
@@ -147,6 +151,7 @@ export const californiaTrip: Trip = {
       stops: [
         stop({
           id: 'ca5a',
+          review: { verdict: 'must' },
           title: 'Rams vs Bills at SoFi Stadium',
           kind: 'excursion',
           location: P.sofi,
