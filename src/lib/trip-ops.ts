@@ -5,6 +5,7 @@
  */
 import { anchorLabel, isLockedDay } from './anchor.ts';
 import { addDays } from './dates.ts';
+import { paidEach } from './prices.ts';
 import { carryToFork, cleanTripText } from './review.ts';
 import type { InsertedDay } from './extend.ts';
 import type { Booking, Day, LatLng, Stop, Trip, TripAnchor } from './types.ts';
@@ -127,6 +128,9 @@ export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = 
     forkedFromId: src.id,
     // The recap's photo picks are the author's own; a fork makes its own recap.
     recap: undefined,
+    // Who it suited and whether to show prices are the author's calls about their own trip.
+    suitedFor: undefined,
+    sharePaid: undefined,
     authorId: me,
     members: [{ userId: me, role: 'owner' }],
     votes: [],
@@ -170,10 +174,13 @@ export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = 
     ...d,
     date: compact ? addDays(copy.startDate, i) : addDays(d.date, shift),
     // Photos are the author's memories, so they stay with the original.
-    stops: d.stops.filter((s) => !drop.has(s.id)).map(({ photos, ...s }) => {
+    stops: d.stops.filter((s) => !drop.has(s.id)).map(({ photos, paid, ...s }) => {
       void photos;
+      // What the original travelers paid becomes the copy's estimate.
+      const cost = s.cost ?? paid;
       return {
         ...s,
+        ...(cost ? { cost } : {}),
         ...(anchor && s.anchorId === anchor.id && opts.anchorTitle?.trim() && d.date === anchor.date
           ? { title: opts.anchorTitle.trim() }
           : {}),
@@ -295,6 +302,10 @@ export function publicDoc(t: Trip): TripDoc {
       // Where the travelers live stays private.
       stops: d.stops.filter((s) => !s.homeTravel).map((s) => {
         const out: Trip['days'][number]['stops'][number] = { ...s, skippedBy: [], booking: publicBooking(s.booking) };
+        // What each traveler paid goes out only when the author chose to share it.
+        delete out.paid;
+        const paid = doc.sharePaid ? paidEach(t, s) : undefined;
+        if (paid) out.paid = paid;
         if (hide && s.anchorId === hide.id) {
           delete out.notes;
           out.title = anchorLabel(hide.kind);

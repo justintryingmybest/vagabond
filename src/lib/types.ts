@@ -96,6 +96,25 @@ export type Booking = {
   paidById?: string;
 };
 
+/**
+ * What something costs, as an estimate. Public on published trips, so it is
+ * never what someone actually paid (that stays in Booking.priceCents, private).
+ * Shared by stops (Stop.cost) and travel between stops (src/lib/travel.ts).
+ */
+export type CostEstimate = {
+  /** Low end, in minor units (cents). */
+  lowCents: number;
+  /** High end, when it's a range. Unset or equal to lowCents for one number. */
+  highCents?: number;
+  /** ISO 4217 code, e.g. "EUR". */
+  currency: string;
+  /** For each traveler, or for the whole group (a taxi, a rental flat). */
+  per: 'person' | 'group';
+};
+
+/** Who a trip suited, as the travelers say. Public on published trips. */
+export type TripAudience = 'solo' | 'couples' | 'friends' | 'families' | 'budget';
+
 /** Structured details of a flight the traveler typed in (see src/lib/flights.ts). */
 export type FlightInfo = {
   /** 3-letter airport codes. */
@@ -173,6 +192,14 @@ export type Stop = {
   review?: StopReview;
   /** On a forked trip: the original traveler's rating and blurb. */
   originReview?: StopReview;
+  /** What this stop costs, roughly. Public, and copied when forking. */
+  cost?: CostEstimate;
+  /**
+   * What the travelers paid each, on a published trip whose author chose to
+   * share it (Trip.sharePaid). Set only by publicDoc() from the private
+   * booking price; never stored on the members' copy.
+   */
+  paid?: CostEstimate;
   /** Added by TripFork when a fork was made longer, not picked by any traveler. Shown with a "Suggested" label. */
   suggested?: boolean;
 };
@@ -245,6 +272,10 @@ export type Trip = {
   blurb?: string;
   /** On a forked trip: what it keeps from the original, credited. */
   origin?: TripOrigin;
+  /** Who the trip suited, picked by the travelers. Not copied when forking. */
+  suitedFor?: TripAudience[];
+  /** The author chose to show what each traveler paid on the public page. Off by default. */
+  sharePaid?: boolean;
   /** How the recap looks on the trip's public page. Only the author changes it. */
   recap?: RecapSettings;
   authorId: string;

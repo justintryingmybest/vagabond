@@ -24,8 +24,9 @@ import { loadCarried, returnCarried, saveCarried, takeCarried } from '@/lib/carr
 import { supabase } from '@/lib/supabase';
 import { siteUrl } from '@/lib/supabase-config';
 import * as ops from '@/lib/trip-ops';
+import { setSharePaid, setStopCost, setSuitedFor } from '@/lib/prices';
 import { setDayBlurb, setReview, setTripBlurb } from '@/lib/review';
-import type { Booking, RecapSettings, Stop, StopReview, Trip, User } from '@/lib/types';
+import type { Booking, CostEstimate, RecapSettings, Stop, StopReview, Trip, TripAudience, User } from '@/lib/types';
 
 import { useAuth } from './auth';
 import { CURRENT_USER_ID, seedForkCounts, seedRecentForks, seedTrips, users as seedUsers } from './seed';
@@ -61,6 +62,12 @@ type TripStore = {
   setDayBlurb: (tripId: string, dayId: string, text: string) => void;
   /** A blurb about the whole trip. Empty clears it. */
   setTripBlurb: (tripId: string, text: string) => void;
+  /** A stop's estimated cost. Undefined clears it. */
+  setStopCost: (tripId: string, stopId: string, cost: CostEstimate | undefined) => void;
+  /** Who the trip suited. */
+  setSuitedFor: (tripId: string, list: TripAudience[]) => void;
+  /** Author only: show what each traveler paid on the public page. */
+  setSharePaid: (tripId: string, on: boolean) => void;
   castVote: (tripId: string, voteId: string, optionId: string) => void;
   publish: (tripId: string) => void;
   /** The author's choices for the recap on the trip's public page. */
@@ -172,6 +179,9 @@ function DemoStore({ children }: { children: ReactNode }) {
       setReview: (tripId, stopId, review) => editTrip(tripId, (t) => setReview(t, stopId, review)),
       setDayBlurb: (tripId, dayId, text) => editTrip(tripId, (t) => setDayBlurb(t, dayId, text)),
       setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),
+      setStopCost: (tripId, stopId, cost) => editTrip(tripId, (t) => setStopCost(t, stopId, cost)),
+      setSuitedFor: (tripId, list) => editTrip(tripId, (t) => setSuitedFor(t, list)),
+      setSharePaid: (tripId, on) => editTrip(tripId, (t) => setSharePaid(t, on, me)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, me)),
       publish: (tripId) => editTrip(tripId, published),
       setRecap: (tripId, recap) => editTrip(tripId, (t) => ({ ...t, recap })),
@@ -469,6 +479,9 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       setReview: (tripId, stopId, review) => editTrip(tripId, (t) => setReview(t, stopId, review)),
       setDayBlurb: (tripId, dayId, text) => editTrip(tripId, (t) => setDayBlurb(t, dayId, text)),
       setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),
+      setStopCost: (tripId, stopId, cost) => editTrip(tripId, (t) => setStopCost(t, stopId, cost)),
+      setSuitedFor: (tripId, list) => editTrip(tripId, (t) => setSuitedFor(t, list)),
+      setSharePaid: (tripId, on) => editTrip(tripId, (t) => setSharePaid(t, on, userId)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, userId)),
       publish: (tripId) => editTrip(tripId, published),
       setRecap: (tripId, recap) => editTrip(tripId, (t) => ({ ...t, recap })),

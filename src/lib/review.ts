@@ -7,6 +7,7 @@
  * short and plain, and screens show them only as text.
  */
 import { isPhotoRef } from './photos.ts';
+import { cleanAudience, cleanCost } from './prices.ts';
 import type { Day, Stop, StopReview, StopVerdict, Trip, TripOrigin } from './types.ts';
 
 /** Longest blurb on a stop or a day, in characters. */
@@ -111,6 +112,11 @@ export function cleanTripText(t: Trip): Trip {
   const origin = cleanOrigin(t.origin);
   if (blurb) out.blurb = blurb;
   if (origin) out.origin = origin;
+  delete out.suitedFor;
+  delete out.sharePaid;
+  const suited = cleanAudience(t.suitedFor);
+  if (suited) out.suitedFor = suited;
+  if (t.sharePaid === true) out.sharePaid = true;
   out.days = t.days.map((d) => {
     const { blurb: b, originBlurb: ob, ...day } = d;
     const db = cleanNote(b);
@@ -120,10 +126,18 @@ export function cleanTripText(t: Trip): Trip {
       ...(db ? { blurb: db } : {}),
       ...(dob ? { originBlurb: dob } : {}),
       stops: day.stops.map((st) => {
-        const { review, originReview, ...s } = st;
+        const { review, originReview, cost: rawCost, paid: rawPaid, ...s } = st;
         const r = cleanReview(review);
         const or = cleanReview(originReview);
-        return { ...s, ...(r ? { review: r } : {}), ...(or ? { originReview: or } : {}) };
+        const cost = cleanCost(rawCost);
+        const paid = cleanCost(rawPaid);
+        return {
+          ...s,
+          ...(r ? { review: r } : {}),
+          ...(or ? { originReview: or } : {}),
+          ...(cost ? { cost } : {}),
+          ...(paid ? { paid } : {}),
+        };
       }),
     };
   });
