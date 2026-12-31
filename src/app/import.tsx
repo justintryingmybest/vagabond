@@ -287,16 +287,23 @@ export default function ImportScreen() {
                 if (a) setDraft(setPlace(draft, a));
               }}
             />
-            <DateField label="First day" value={draft.days[0].date} allowPast onChange={(d) => setDraft(shiftDraft(draft, d))} />
-            <ThemedText type="small" themeColor="textSecondary">
-              Changing the first day moves every day with it.
+            <DateField
+              label={draft.datesUnknown ? 'When did it start? Tap Change to pick the day' : 'First day'}
+              value={draft.days[0].date}
+              allowPast
+              onChange={(d) => setDraft(shiftDraft(draft, d))}
+            />
+            <ThemedText type="small" themeColor={draft.datesUnknown ? 'warning' : 'textSecondary'}>
+              {draft.datesUnknown
+                ? 'Your itinerary doesn’t say when the trip was. Pick the first day and the rest follow in order.'
+                : 'Changing the first day moves every day with it.'}
             </ThemedText>
           </Card>
 
-          {draft.days.map((d) => (
+          {draft.days.map((d, i) => (
             <View key={d.key} style={styles.day}>
               <ThemedText type="smallBold">
-                {shortDate(d.date)}
+                {draft.datesUnknown ? `Day ${i + 1}` : shortDate(d.date)}
                 {d.title ? ` · ${d.title}` : ''}
               </ThemedText>
               {d.stops.length === 0 ? (
