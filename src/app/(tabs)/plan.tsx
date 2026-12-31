@@ -10,6 +10,7 @@ import { PlaceRow, TourCard } from '@/components/place-ui';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
+import { tripHref } from '@/components/trip-card';
 import { Spacing } from '@/constants/theme';
 import { useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
@@ -398,7 +399,146 @@ export default function PlanScreen() {
 
   return (
     <Screen title="Plan" subtitle="Find where you want to go, draw the parts to see, then pick dates. We'll suggest itineraries.">
-      <SectionTitle>What’s this trip built around?</SectionTitle>
+      <View style={styles.searchWrap}>
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="🔍  Where to? A city, or one of our trips"
+          placeholderTextColor={theme.textSecondary}
+          maxLength={60}
+          accessibilityLabel="Where to?"
+          returnKeyType="search"
+          onSubmitEditing={() => results[0] && goTo(results[0])}
+          style={[styles.input, styles.search, { color: theme.text, borderColor: theme.border, backgroundColor: theme.background }]}
+        />
+        {results.length ? (
+          <Card style={styles.results}>
+            {results.map((r) => (
+              <Pressable key={r.id} accessibilityRole="button" onPress={() => goTo(r)} style={styles.resultRow}>
+                <ThemedText type="smallBold">{r.label}</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                  {r.detail}
+                </ThemedText>
+              </Pressable>
+            ))}
+          </Card>
+        ) : query.trim().length >= 2 ? (
+          <ThemedText type="small" themeColor="textSecondary" style={styles.noMatch}>
+            No match yet. Try a nearby city, or move the map and draw the area.
+          </ThemedText>
+        ) : null}
+      </View>
+
+      <View style={styles.mapWrap}>
+        <TripMap
+          initialView={initialView}
+          focus={focus}
+          height={340}
+          areas={areas}
+          draft={draft ?? []}
+          markers={mapMarkers}
+          showRoute={markers.length > 1}
+          onPress={
+            placingPin
+              ? (p) => {
+                  setEventPin(p);
+                  setPlacingPin(false);
+                  setProposals(null);
+                }
+              : drawing
+                ? (p) => setDraft((d) => [...(d ?? []), p])
+                : undefined
+          }
+        />
+        {drawing ? (
+          <View style={[styles.hint, { backgroundColor: theme.background }]}>
+            <ThemedText type="small">
+              Tap the map to add corners ({draft.length} so far, 3 or more needed).
+            </ThemedText>
+          </View>
+        ) : null}
+      </View>
+
+      {startMarkers.length ? (
+        picked ? (
+          <Card style={styles.picked}>
+            <View style={[styles.row, styles.between, styles.flush]}>
+              <View style={styles.flexText}>
+                <ThemedText type="smallBold">{picked.label}</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">{picked.detail}</ThemedText>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Back to all places" onPress={() => goTo(null)} hitSlop={8}>
+                <ThemedText type="small" themeColor="textSecondary">All places</ThemedText>
+              </Pressable>
+            </View>
+            {picked.tripId ? (
+              <View style={styles.row}>
+                <Button
+                  variant="secondary"
+                  label="See the trip"
+                  onPress={() => {
+                    const t = store.getTrip(picked.tripId!);
+                    router.push(t ? tripHref(t, store.currentUserId) : { pathname: '/trip/[id]', params: { id: picked.tripId! } });
+                  }}
+                />
+              </View>
+            ) : null}
+          </Card>
+        ) : welcomeBack && lastView ? (
+          <View style={[styles.row, styles.between, styles.flush]}>
+            <ThemedText type="small" themeColor="textSecondary" style={styles.flexText}>
+              Picking up where you left off, around {nearestAirport(centroid(lastView)).city}.
+            </ThemedText>
+            <Pressable accessibilityRole="button" onPress={() => goTo(null)} hitSlop={8}>
+              <ThemedText type="small" themeColor="tint">See all places</ThemedText>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={[styles.row, styles.wrap, styles.flush]}>
+            <View style={[styles.legendDot, { backgroundColor: theme.tint }]} />
+            <ThemedText type="small" themeColor="textSecondary">Featured trips</ThemedText>
+            <View style={[styles.legendDot, { backgroundColor: SAMPLE_COLOR }]} />
+            <ThemedText type="small" themeColor="textSecondary">City guides</ThemedText>
+          </View>
+        )
+      ) : null}
+
+      <View style={styles.row}>
+        {drawing ? (
+          <>
+            <Button label="Finish area" onPress={finishArea} />
+            <Button variant="secondary" label="Cancel" onPress={() => setDraft(null)} />
+          </>
+        ) : (
+          <Button
+            label={areas.length ? 'Draw another area' : picked ? `Draw an area in ${picked.label}` : 'Draw an area'}
+            onPress={() => {
+              setPlacingPin(false);
+              setDraft([]);
+            }}
+          />
+        )}
+      </View>
+
+      {areas.length > 0 && !(legsOn && !eventKind) ? (
+        <View style={[styles.row, styles.wrap]}>
+          {areas.map((a, i) => (
+            <Pressable
+              key={a.id}
+              accessibilityRole="button"
+              accessibilityLabel={`Remove ${a.name}`}
+              onPress={() => removeArea(a.id)}
+              style={[styles.areaChip, { borderColor: legColor(i) }]}>
+              <ThemedText type="small">{a.name} ✕</ThemedText>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
+      <SectionTitle>Built around something fixed?</SectionTitle>
+      <ThemedText type="small" themeColor="textSecondary" style={styles.flush}>
+        Optional. A wedding, a concert or a game at a set date and place: the rest of the trip fills in around it.
+      </ThemedText>
       <View style={[styles.row, styles.wrap, styles.flush]}>
         <Pressable accessibilityRole="radio" accessibilityState={{ checked: !eventKind }} onPress={() => setEventKind(null)}>
           <Pill label="Nothing fixed" tone={eventKind ? 'neutral' : 'tint'} />
@@ -499,139 +639,6 @@ export default function PlanScreen() {
             It stays locked on its date and time. Suggestions fill the days around it, starting nearby. Drawing areas is optional.
           </ThemedText>
         </Card>
-      ) : null}
-
-      <View style={styles.searchWrap}>
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="🔍  Where to? A city, or one of our trips"
-          placeholderTextColor={theme.textSecondary}
-          maxLength={60}
-          accessibilityLabel="Where to?"
-          returnKeyType="search"
-          onSubmitEditing={() => results[0] && goTo(results[0])}
-          style={[styles.input, styles.search, { color: theme.text, borderColor: theme.border, backgroundColor: theme.background }]}
-        />
-        {results.length ? (
-          <Card style={styles.results}>
-            {results.map((r) => (
-              <Pressable key={r.id} accessibilityRole="button" onPress={() => goTo(r)} style={styles.resultRow}>
-                <ThemedText type="smallBold">{r.label}</ThemedText>
-                <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                  {r.detail}
-                </ThemedText>
-              </Pressable>
-            ))}
-          </Card>
-        ) : query.trim().length >= 2 ? (
-          <ThemedText type="small" themeColor="textSecondary" style={styles.noMatch}>
-            No match yet. Try a nearby city, or move the map and draw the area.
-          </ThemedText>
-        ) : null}
-      </View>
-
-      <View style={styles.mapWrap}>
-        <TripMap
-          initialView={initialView}
-          focus={focus}
-          height={340}
-          areas={areas}
-          draft={draft ?? []}
-          markers={mapMarkers}
-          showRoute={markers.length > 1}
-          onPress={
-            placingPin
-              ? (p) => {
-                  setEventPin(p);
-                  setPlacingPin(false);
-                  setProposals(null);
-                }
-              : drawing
-                ? (p) => setDraft((d) => [...(d ?? []), p])
-                : undefined
-          }
-        />
-        {drawing ? (
-          <View style={[styles.hint, { backgroundColor: theme.background }]}>
-            <ThemedText type="small">
-              Tap the map to add corners ({draft.length} so far, 3 or more needed).
-            </ThemedText>
-          </View>
-        ) : null}
-      </View>
-
-      {startMarkers.length ? (
-        picked ? (
-          <Card style={styles.picked}>
-            <View style={[styles.row, styles.between, styles.flush]}>
-              <View style={styles.flexText}>
-                <ThemedText type="smallBold">{picked.label}</ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">{picked.detail}</ThemedText>
-              </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Back to all places" onPress={() => goTo(null)} hitSlop={8}>
-                <ThemedText type="small" themeColor="textSecondary">All places</ThemedText>
-              </Pressable>
-            </View>
-            {picked.tripId ? (
-              <View style={styles.row}>
-                <Button
-                  variant="secondary"
-                  label="See the trip"
-                  onPress={() => router.push({ pathname: '/trip/[id]', params: { id: picked.tripId! } })}
-                />
-              </View>
-            ) : null}
-          </Card>
-        ) : welcomeBack && lastView ? (
-          <View style={[styles.row, styles.between, styles.flush]}>
-            <ThemedText type="small" themeColor="textSecondary" style={styles.flexText}>
-              Picking up where you left off, around {nearestAirport(centroid(lastView)).city}.
-            </ThemedText>
-            <Pressable accessibilityRole="button" onPress={() => goTo(null)} hitSlop={8}>
-              <ThemedText type="small" themeColor="tint">See all places</ThemedText>
-            </Pressable>
-          </View>
-        ) : (
-          <View style={[styles.row, styles.wrap, styles.flush]}>
-            <View style={[styles.legendDot, { backgroundColor: theme.tint }]} />
-            <ThemedText type="small" themeColor="textSecondary">Featured trips</ThemedText>
-            <View style={[styles.legendDot, { backgroundColor: SAMPLE_COLOR }]} />
-            <ThemedText type="small" themeColor="textSecondary">City guides</ThemedText>
-          </View>
-        )
-      ) : null}
-
-      <View style={styles.row}>
-        {drawing ? (
-          <>
-            <Button label="Finish area" onPress={finishArea} />
-            <Button variant="secondary" label="Cancel" onPress={() => setDraft(null)} />
-          </>
-        ) : (
-          <Button
-            label={areas.length ? 'Draw another area' : picked ? `Draw an area in ${picked.label}` : 'Draw an area'}
-            onPress={() => {
-              setPlacingPin(false);
-              setDraft([]);
-            }}
-          />
-        )}
-      </View>
-
-      {areas.length > 0 && !(legsOn && !eventKind) ? (
-        <View style={[styles.row, styles.wrap]}>
-          {areas.map((a, i) => (
-            <Pressable
-              key={a.id}
-              accessibilityRole="button"
-              accessibilityLabel={`Remove ${a.name}`}
-              onPress={() => removeArea(a.id)}
-              style={[styles.areaChip, { borderColor: legColor(i) }]}>
-              <ThemedText type="small">{a.name} ✕</ThemedText>
-            </Pressable>
-          ))}
-        </View>
       ) : null}
 
       <SectionTitle>{eventKind ? 'Getting there' : 'When and how long'}</SectionTitle>

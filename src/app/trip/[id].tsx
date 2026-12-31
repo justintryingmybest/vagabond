@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AnchorCard } from '@/components/anchor-ui';
+import { BackToDrafts, DraftStatus, PublishCard } from '@/components/draft-ui';
 import { TripMap } from '@/components/map/trip-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
@@ -16,7 +17,7 @@ import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useAccountGate } from '@/data/account-gate';
 import { useAuth } from '@/data/auth';
-import { tripLink, useTrips } from '@/data/trip-store';
+import { isSampleTrip, tripLink, useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { useDailyWeather } from '@/hooks/use-weather';
 import { skyLabel, toF, type DailyWeather } from '@/integrations/weather';
@@ -64,6 +65,10 @@ export default function TripScreen() {
   const source = trip.forkedFromId ? store.getTrip(trip.forkedFromId) : undefined;
   const recap = showsPageRecap(trip);
   const authorHandle = store.users.find((u) => u.id === trip.authorId)?.handle ?? 'traveler';
+  const sample = !store.cloud && isSampleTrip(trip.id);
+  const publish = () => {
+    if (!needAccount('publish')) store.publish(trip.id);
+  };
 
   return (
     <Screen inTabs={false} visitorBanner hero={<TripCover trip={trip} />}>
@@ -75,6 +80,15 @@ export default function TripScreen() {
         </ThemedText>
       ) : null}
 
+      {isMember && !trip.publishedAt ? (
+        <DraftStatus
+          trip={trip}
+          cloud={store.cloud}
+          sample={sample}
+          onSignUp={auth.cloudAvailable ? () => router.push({ pathname: '/sign-in', params: { mode: 'signUp' } }) : undefined}
+        />
+      ) : null}
+
       {recap ? <TripRecap trip={trip} handle={authorHandle} role={isOwner ? 'owner' : isMember ? 'member' : 'visitor'} /> : null}
 
       <View style={styles.actions}>
@@ -83,15 +97,6 @@ export default function TripScreen() {
             label="Fork this trip"
             onPress={() => {
               router.push({ pathname: '/fork/[id]', params: { id: trip.slug ?? trip.id } });
-            }}
-          />
-        ) : null}
-        {isOwner && !trip.publishedAt ? (
-          <Button
-            variant="secondary"
-            label="Publish trip"
-            onPress={() => {
-              if (!needAccount('publish')) store.publish(trip.id);
             }}
           />
         ) : null}
@@ -171,6 +176,15 @@ export default function TripScreen() {
       {trip.votes.length > 0 ? <Votes trip={trip} interactive={isMember} /> : null}
       {isMember && trip.members.length > 1 ? <Costs trip={trip} /> : null}
       {trip.visibility === 'public' && !isMember ? <ReportTrip tripId={trip.id} /> : null}
+
+      {/* Publishing is the last step, once the trip is done, so it sits at the end. */}
+      {isOwner && !trip.publishedAt && !sample ? (
+        <>
+          <SectionTitle>Publish</SectionTitle>
+          <PublishCard trip={trip} onPublish={publish} />
+        </>
+      ) : null}
+      {isOwner && trip.publishedAt && !sample ? <BackToDrafts onConfirm={() => store.unpublish(trip.id)} /> : null}
     </Screen>
   );
 }

@@ -248,6 +248,8 @@ export type Trip = {
   visibility: TripVisibility;
   /** Set when the trip was published after completion. */
   publishedAt?: string;
+  /** When the trip last changed (ISO time). Kept off the public copy; drafts use it to sort. */
+  editedAt?: string;
   /** Short name in the public link, tripfork.app/t/<slug>. Set on publish. */
   slug?: string;
   /** The trip this one was forked from, for attribution and fork counts. */
