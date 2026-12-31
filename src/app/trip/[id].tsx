@@ -8,6 +8,7 @@ import { TripMap } from '@/components/map/trip-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { ReportTrip } from '@/components/report-trip';
+import { Blurb, BlurbEditor, ReviewEditor, TravelerReview } from '@/components/review-ui';
 import { TripCover } from '@/components/trip-card';
 import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
@@ -21,6 +22,7 @@ import { skyLabel, toF, type DailyWeather } from '@/integrations/weather';
 import { balances, expensesFromBookings, formatMoney, settleUp } from '@/lib/costs';
 import { centroid } from '@/lib/geo';
 import { showsPageRecap } from '@/lib/recap';
+import { REVIEW_NOTE_MAX, TRIP_BLURB_MAX } from '@/lib/review';
 import type { Stop, Trip } from '@/lib/types';
 import { linkHost, safeUrl } from '@/lib/safe-url';
 import { shareLink } from '@/lib/share';
@@ -157,9 +159,11 @@ export default function TripScreen() {
         ))}
       </View>
 
+      <TripNotes trip={trip} canEdit={canEdit} />
+
       <AnchorCard trip={trip} me={store.currentUserId} showWarnings={isMember} />
 
-      <Itinerary trip={trip} interactive={isMember} />
+      <Itinerary trip={trip} interactive={isMember} canRate={canEdit} />
 
       {trip.votes.length > 0 ? <Votes trip={trip} interactive={isMember} /> : null}
       {isMember && trip.members.length > 1 ? <Costs trip={trip} /> : null}
@@ -168,7 +172,7 @@ export default function TripScreen() {
   );
 }
 
-function Itinerary({ trip, interactive }: { trip: Trip; interactive: boolean }) {
+function Itinerary({ trip, interactive, canRate }: { trip: Trip; interactive: boolean; canRate: boolean }) {
   const store = useTrips();
   const me = store.currentUserId;
   const allStops = trip.days.flatMap((d) => d.stops);
@@ -214,6 +218,7 @@ function Itinerary({ trip, interactive }: { trip: Trip; interactive: boolean }) 
           <SectionTitle action={<WeatherChip w={weather?.find((w) => w.date === day.date)} />}>
             Day {i + 1} · {day.title ?? day.date}
           </SectionTitle>
+          <DayNotes trip={trip} dayId={day.id} canEdit={canRate} />
           <TripMap
             height={180}
             showRoute
@@ -227,7 +232,7 @@ function Itinerary({ trip, interactive }: { trip: Trip; interactive: boolean }) 
           />
           <View style={styles.stops}>
             {day.stops.map((s, n) => (
-              <StopRow key={s.id} trip={trip} stop={s} index={n + 1} interactive={interactive} />
+              <StopRow key={s.id} trip={trip} stop={s} index={n + 1} interactive={interactive} canRate={canRate} />
             ))}
           </View>
         </View>
@@ -252,14 +257,17 @@ function StopRow({
   stop,
   index,
   interactive,
+  canRate,
 }: {
   trip: Trip;
   stop: Stop;
   index: number;
   interactive: boolean;
+  canRate: boolean;
 }) {
   const store = useTrips();
   const theme = useTheme();
+  const [rating, setRating] = useState(false);
   const me = store.currentUserId;
   const skipping = stop.skippedBy.includes(me);
   const b = stop.booking;
@@ -293,6 +301,20 @@ function StopRow({
       </View>
 
       {stop.notes ? <ThemedText type="small">{stop.notes}</ThemedText> : null}
+
+      {rating ? (
+        <ReviewEditor
+          value={stop.review}
+          onCancel={() => setRating(false)}
+          onSave={(r) => {
+            store.setReview(trip.id, stop.id, r);
+            setRating(false);
+          }}
+        />
+      ) : (
+        <TravelerReview review={stop.review} by={store.userName(trip.authorId)} />
+      )}
+      {trip.origin ? <TravelerReview review={stop.originReview} by={trip.origin.authorName} origin /> : null}
 
       <View style={styles.pills}>
         {b.status === 'to_book' ? (
@@ -329,9 +351,70 @@ function StopRow({
             label={skipping ? "I'm going" : "I'll skip this"}
             onPress={() => store.toggleSkip(trip.id, stop.id)}
           />
+          {canRate && !rating ? (
+            <TextAction label={stop.review ? 'Edit rating' : 'Rate'} onPress={() => setRating(true)} />
+          ) : null}
         </View>
       ) : null}
     </Card>
+  );
+}
+
+/** The travelers' note about the whole trip, and on a fork, the original traveler's. */
+function TripNotes({ trip, canEdit }: { trip: Trip; canEdit: boolean }) {
+  const store = useTrips();
+  const [editing, setEditing] = useState(false);
+  if (!trip.blurb && !trip.origin?.blurb && !canEdit) return null;
+  return (
+    <Card style={[styles.stop, styles.gapTop]}>
+      {trip.origin?.blurb ? <Blurb text={trip.origin.blurb} by={trip.origin.authorName} origin /> : null}
+      {editing ? (
+        <BlurbEditor
+          value={trip.blurb}
+          max={TRIP_BLURB_MAX}
+          placeholder="What should people know before they fork this trip? Pace, budget, what you'd change."
+          onCancel={() => setEditing(false)}
+          onSave={(text) => {
+            store.setTripBlurb(trip.id, text);
+            setEditing(false);
+          }}
+        />
+      ) : (
+        <Blurb text={trip.blurb} by={store.userName(trip.authorId)} />
+      )}
+      {canEdit && !editing ? (
+        <TextAction label={trip.blurb ? 'Edit trip note' : '+ Add a note about this trip for people who fork it'} onPress={() => setEditing(true)} />
+      ) : null}
+    </Card>
+  );
+}
+
+/** A day's blurb, and on a fork, the original traveler's. */
+function DayNotes({ trip, dayId, canEdit }: { trip: Trip; dayId: string; canEdit: boolean }) {
+  const store = useTrips();
+  const [editing, setEditing] = useState(false);
+  const day = trip.days.find((d) => d.id === dayId);
+  if (!day) return null;
+  if (!day.blurb && !day.originBlurb && !canEdit) return null;
+  return (
+    <View style={[styles.stop, styles.dayNotes]}>
+      {day.originBlurb && trip.origin ? <Blurb text={day.originBlurb} by={trip.origin.authorName} origin /> : null}
+      {editing ? (
+        <BlurbEditor
+          value={day.blurb}
+          max={REVIEW_NOTE_MAX}
+          placeholder="Context for this day, like how tiring it is or what to book ahead."
+          onCancel={() => setEditing(false)}
+          onSave={(text) => {
+            store.setDayBlurb(trip.id, dayId, text);
+            setEditing(false);
+          }}
+        />
+      ) : (
+        <Blurb text={day.blurb} by={store.userName(trip.authorId)} />
+      )}
+      {canEdit && !editing ? <TextAction label={day.blurb ? 'Edit day note' : '+ Note about this day'} onPress={() => setEditing(true)} /> : null}
+    </View>
   );
 }
 
@@ -415,10 +498,11 @@ const styles = StyleSheet.create({
   stops: { gap: Spacing.two, marginTop: Spacing.two },
   stop: { gap: Spacing.two },
   dim: { opacity: 0.55 },
+  dayNotes: { marginBottom: Spacing.two },
   stopHead: { flexDirection: 'row', gap: 12, alignItems: 'center' },
   index: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1 },
-  rowActions: { flexDirection: 'row', gap: Spacing.four },
+  rowActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.four },
   option: {
     flexDirection: 'row',
     alignItems: 'center',

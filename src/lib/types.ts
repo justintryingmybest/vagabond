@@ -108,6 +108,31 @@ export type FlightInfo = {
   arrivesNextDay?: boolean;
 };
 
+/** The traveler's own verdict on a stop. Copied by nobody: a fork starts unrated. */
+export type StopVerdict = 'must' | 'skippable';
+
+/**
+ * How the trip's travelers rated a stop: stars, whether it's a must do or can
+ * go when time is short, and a short note. Public on published trips. Always
+ * passed through cleanReview() in src/lib/review.ts, and the database cleans
+ * it again on save (migration 0007).
+ */
+export type StopReview = {
+  /** Whole stars, 1 to 5. */
+  stars?: number;
+  verdict?: StopVerdict;
+  /** A blurb for people who fork the trip. Plain text, at most REVIEW_NOTE_MAX characters. Can stand alone, without stars. */
+  note?: string;
+};
+
+/** What a forked trip keeps from the trip it came from, credited to its traveler. */
+export type TripOrigin = {
+  /** The original traveler's display name when the trip was forked. */
+  authorName: string;
+  /** Their blurb about the whole trip. */
+  blurb?: string;
+};
+
 export type Stop = {
   id: string;
   title: string;
@@ -132,9 +157,22 @@ export type Stop = {
   anchorId?: string;
   /** Set on flights the traveler typed in themselves. */
   flight?: FlightInfo;
+  /** The travelers' own rating and blurb. A fork keeps it as originReview, credited to them. */
+  review?: StopReview;
+  /** On a forked trip: the original traveler's rating and blurb. */
+  originReview?: StopReview;
 };
 
-export type Day = { id: string; date: string; title?: string; stops: Stop[] };
+export type Day = {
+  id: string;
+  date: string;
+  title?: string;
+  stops: Stop[];
+  /** The travelers' blurb about the day, for people who fork it. */
+  blurb?: string;
+  /** On a forked trip: the original traveler's blurb about the day. */
+  originBlurb?: string;
+};
 
 export type VoteOption = { id: string; label: string; voterIds: string[] };
 
@@ -189,6 +227,10 @@ export type Trip = {
   event?: TripEvent;
   /** What this trip is built around, if anything. */
   anchor?: TripAnchor;
+  /** The travelers' blurb about the whole trip, for people who fork it. */
+  blurb?: string;
+  /** On a forked trip: what it keeps from the original, credited. */
+  origin?: TripOrigin;
   /** How the recap looks on the trip's public page. Only the author changes it. */
   recap?: RecapSettings;
   authorId: string;

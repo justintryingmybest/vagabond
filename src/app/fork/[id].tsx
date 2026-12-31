@@ -18,6 +18,8 @@ import { useTheme } from '@/hooks/use-theme';
 import { anchorEmoji, anchorLabel, anchorWarnings, eventDate } from '@/lib/anchor';
 import { isIsoDate } from '@/lib/dates';
 import { checkFlight, flightJourneys, flightStop, tripCenter, type MyFlight } from '@/lib/flights';
+import { Blurb } from '@/components/review-ui';
+import { condense, reviewCounts, starText, takeOf, verdictLabel, type CondensePlan } from '@/lib/review';
 import { forkTrip, uuid, type AddedStop, type ForkOptions } from '@/lib/trip-ops';
 import type { Trip } from '@/lib/types';
 
@@ -118,6 +120,30 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
     });
   const addFlight = () =>
     setMine((m) => [...m, { key: uuid(), dayId: dayChoices[0]?.id ?? trip.days[0].id, from: '', to: '' }]);
+  // "Short on time?": a suggested shorter version, made from the travelers' ratings.
+  const [suggested, setSuggested] = useState<{ length: number; plan: CondensePlan } | null>(null);
+  const eventDayId = keeping ? trip.days.find((d) => d.date === anchor!.date)?.id : undefined;
+  const lockedDayIds = [...(eventDayId ? [eventDayId] : []), ...flightDays];
+  const counts = useMemo(() => reviewCounts(trip), [trip]);
+  const minDays = condense(trip, { days: 1, lockedDayIds }).days;
+  const lengths = Array.from({ length: Math.max(0, trip.days.length - minDays) }, (_, i) => minDays + i);
+  /** Swap the last suggestion's skips for a new one, leaving the traveler's own choices alone. */
+  const applyLength = (length: number | null) => {
+    const prev = suggested?.plan;
+    const plan = length ? condense(trip, { days: length, lockedDayIds }) : null;
+    setDroppedDays((d) => {
+      const next = new Set([...d].filter((id) => !prev?.dropDayIds.includes(id)));
+      for (const id of plan?.dropDayIds ?? []) next.add(id);
+      return next;
+    });
+    setDropped((d) => {
+      const next = new Set([...d].filter((id) => !prev?.dropStopIds.includes(id)));
+      for (const id of plan?.dropStopIds ?? []) next.add(id);
+      return next;
+    });
+    setSuggested(length && plan ? { length, plan } : null);
+  };
+  const dayLabel = (id: string) => `Day ${trip.days.findIndex((d) => d.id === id) + 1}`;
   const dayCount = Math.max(1, trip.days.length - skippedDays.length);
   const kept = trip.days
     .filter((d) => !skippedDays.includes(d.id))
@@ -145,6 +171,7 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
     startDate,
     dropStopIds: [...dropped],
     dropDayIds: skippedDays,
+    authorName,
     ...(anchor ? (keepAnchor ? { anchorDate, anchorTitle } : { dropAnchor: true }) : {}),
   };
   const datesOk = keeping ? isIsoDate(anchorDate) : isIsoDate(startDate);
@@ -169,6 +196,13 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
   return (
     <Screen inTabs={false} title="Make it yours" subtitle={`Forked from “${trip.title}” by ${authorName}`}>
       <Stack.Screen options={{ title: 'Fork this trip' }} />
+
+      {trip.blurb || trip.origin?.blurb ? (
+        <Card style={styles.gapBottom}>
+          {trip.origin?.blurb ? <Blurb text={trip.origin.blurb} by={trip.origin.authorName} origin /> : null}
+          <Blurb text={trip.blurb} by={authorName} />
+        </Card>
+      ) : null}
 
       <SectionTitle>Your trip</SectionTitle>
       <Card>
@@ -241,6 +275,57 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
                 Its stops are left out and days with nothing else are skipped. Pick your start date above.
               </ThemedText>
             )}
+          </Card>
+        </>
+      ) : null}
+
+      {lengths.length ? (
+        <>
+          <SectionTitle>Short on time?</SectionTitle>
+          <Card>
+            <ThemedText type="small" themeColor="textSecondary">
+              {counts.rated
+                ? `Pick a length. We keep ${authorName}’s must dos and leave out the stops ${authorName} marked “skip if short on time” first.`
+                : `Pick a length. ${authorName} hasn’t rated these stops yet, so we keep the fullest days.`}
+            </ThemedText>
+            <View style={styles.choices}>
+              {lengths.map((n) => (
+                <Choice key={n} label={`${n} day${n > 1 ? 's' : ''}`} on={suggested?.length === n} onPress={() => applyLength(n)} />
+              ))}
+              <Choice label={`All ${trip.days.length}`} on={!suggested} onPress={() => applyLength(null)} />
+            </View>
+            {suggested ? (
+              <>
+                <ThemedText type="small">
+                  {[
+                    suggested.plan.dropDayIds.length ? `Skips ${suggested.plan.dropDayIds.map(dayLabel).join(', ')}.` : '',
+                    counts.must ? `Keeps ${counts.must - suggested.plan.missedMustDos.length} of ${counts.must} must dos.` : '',
+                    suggested.plan.dropStopIds.length
+                      ? `Leaves out ${suggested.plan.dropStopIds.length} skippable stop${suggested.plan.dropStopIds.length > 1 ? 's' : ''} on the days you keep.`
+                      : '',
+                    'Change anything below.',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                </ThemedText>
+                {suggested.plan.missedMustDos.length ? (
+                  <ThemedText type="small" style={{ color: theme.warning }}>
+                    {`⚠️ Too short for every must do. Left out: ${suggested.plan.missedMustDos.map((m) => m.title).join(', ')}.`}
+                  </ThemedText>
+                ) : null}
+                {suggested.plan.travelToCheck.length ? (
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {`Check how you get around and where you sleep: the skipped days had ${suggested.plan.travelToCheck.map((m) => m.title).join(', ')}.`}
+                  </ThemedText>
+                ) : null}
+              </>
+            ) : null}
+            {lockedDayIds.length ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                {[eventDayId ? 'the event day' : '', flightDays.size ? 'days your flights are on' : ''].filter(Boolean).join(' and ').replace(/^./, (c) => c.toUpperCase()) +
+                  ', the first day and the last day always stay.'}
+              </ThemedText>
+            ) : null}
           </Card>
         </>
       ) : null}
@@ -343,6 +428,7 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
               </Pressable>
             )}
           </View>
+          {day.blurb ? <Blurb text={day.blurb} by={authorName} /> : day.originBlurb && trip.origin ? <Blurb text={day.originBlurb} by={trip.origin.authorName} origin /> : null}
           {day.stops.map((s) => {
             const dayOff = droppedDays.has(day.id) && !isEventDay(day.date);
             const fixed = !!anchor && s.anchorId === anchor.id;
@@ -363,9 +449,12 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
                   ]}>
                   {keep ? <ThemedText style={styles.tick}>✓</ThemedText> : null}
                 </View>
-                <ThemedText type="small" themeColor={keep ? 'text' : 'textSecondary'} style={styles.flex}>
-                  {s.title}
-                </ThemedText>
+                <View style={styles.flex}>
+                  <ThemedText type="small" themeColor={keep ? 'text' : 'textSecondary'}>
+                    {s.title}
+                  </ThemedText>
+                  {takeOf(s) ? <ReviewHint review={takeOf(s)!} /> : null}
+                </View>
                 <ThemedText type="small" themeColor="textSecondary">
                   {fixed ? (keep ? '🔒 Event' : 'Left out') : swapped ? 'Yours instead' : keep ? 'Keep' : 'Skip'}
                 </ThemedText>
@@ -384,7 +473,7 @@ function MakeItYours({ trip, authorName }: { trip: Trip; authorName: string }) {
         <Button label="Create my trip" onPress={create} />
       </View>
       <ThemedText type="small" themeColor="textSecondary" style={styles.gapTop}>
-        {`Photos, costs and bookings stay with ${authorName}. Your trip keeps a “forked from” credit.`}
+        {`Photos, costs and bookings stay with ${authorName}. Your trip keeps a “forked from” credit, and ${authorName}’s ratings and notes, with their name on them.`}
       </ThemedText>
     </Screen>
   );
@@ -402,6 +491,26 @@ function Choice({ label, on, onPress }: { label: string; on: boolean; onPress: (
         {label}
       </ThemedText>
     </Pressable>
+  );
+}
+
+/** "★★★★★ · Must do" beside a stop, in the traveler-rating coral. */
+function ReviewHint({ review }: { review: NonNullable<Trip['days'][number]['stops'][number]['review']> }) {
+  const theme = useTheme();
+  const parts = [review.stars ? starText(review.stars) : '', review.verdict ? verdictLabel(review.verdict) : ''].filter(Boolean);
+  return (
+    <>
+      {parts.length ? (
+        <ThemedText type="small" style={{ color: review.verdict === 'skippable' ? theme.textSecondary : theme.tint }}>
+          {parts.join(' · ')}
+        </ThemedText>
+      ) : null}
+      {review.note ? (
+        <ThemedText type="small" themeColor="textSecondary" style={styles.italic}>
+          {`“${review.note}”`}
+        </ThemedText>
+      ) : null}
+    </>
   );
 }
 
@@ -435,4 +544,5 @@ const styles = StyleSheet.create({
   gapBottom: { marginBottom: Spacing.two },
   rowActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three, marginTop: Spacing.one },
   struck: { textDecorationLine: 'line-through' },
+  italic: { fontStyle: 'italic' },
 });
