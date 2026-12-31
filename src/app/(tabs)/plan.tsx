@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
+import { DateField, DateRangeField } from '@/components/date-picker';
 import { TripMap } from '@/components/map/trip-map';
 import { AREA_COLORS } from '@/components/map/types';
 import { PlaceRow, TourCard } from '@/components/place-ui';
@@ -13,6 +14,7 @@ import { useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { excursions, lodging, places, type PlaceCategory, type PlaceResult } from '@/integrations';
 import { getDailyWeather } from '@/integrations/weather';
+import { daysBetween } from '@/lib/calendar';
 import { addDays, isIsoDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/costs';
 import { type Area, centroid, inAnyArea } from '@/lib/geo';
@@ -61,6 +63,7 @@ export default function PlanScreen() {
   const [draft, setDraft] = useState<LatLng[] | null>(null);
   const [startDate, setStartDate] = useState(addDays(new Date().toISOString().slice(0, 10), 30));
   const [dayCount, setDayCount] = useState(3);
+  const endDate = addDays(startDate, dayCount - 1);
   const [interests, setInterests] = useState<Interest[]>(me.interests);
   const [proposals, setProposals] = useState<Proposal[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -111,7 +114,7 @@ export default function PlanScreen() {
   /** The event as entered, or a message saying what's missing. */
   function readAnchor(): TripAnchor | string | undefined {
     if (!eventKind) return undefined;
-    if (!isIsoDate(eventDate)) return `Enter the ${anchorLabel(eventKind).toLowerCase()}’s date as YYYY-MM-DD.`;
+    if (!isIsoDate(eventDate)) return `Pick the ${anchorLabel(eventKind).toLowerCase()}’s date.`;
     if (eventTime && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(eventTime)) return 'Enter the start time as HH:MM, for example 16:00.';
     if (!eventPin) return 'Tap “Drop a pin”, then tap the map where it is.';
     return {
@@ -133,7 +136,7 @@ export default function PlanScreen() {
     const zone = anchor ? [aroundPin(anchor.location)] : [];
     const useAreas = areas.length ? areas : zone;
     if (useAreas.length === 0) return setError('Draw at least one area on the map first, or add what the trip is built around.');
-    if (!anchor && !isIsoDate(startDate)) return setError('Enter the start date as YYYY-MM-DD.');
+    if (!anchor && !isIsoDate(startDate)) return setError('Pick your trip dates.');
     setError(null);
     setBusy(true);
     const span = anchor ? datesAround(anchor.date, daysBefore, daysAfter) : { startDate, dayCount };
@@ -274,18 +277,14 @@ export default function PlanScreen() {
             accessibilityLabel="Event name"
             style={[styles.input, styles.wide, { color: theme.text, borderColor: theme.border }]}
           />
-          <View style={[styles.row, styles.between]}>
-            <ThemedText type="small">Date</ThemedText>
-            <TextInput
-              value={eventDate}
-              onChangeText={setEventDate}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={theme.textSecondary}
-              inputMode="numeric"
-              accessibilityLabel="Event date"
-              style={[styles.input, { color: theme.text, borderColor: theme.border }]}
-            />
-          </View>
+          <DateField
+            label={`${anchorLabel(eventKind)} date`}
+            value={eventDate}
+            onChange={(d) => {
+              setEventDate(d);
+              setProposals(null);
+            }}
+          />
           <View style={[styles.row, styles.between]}>
             <ThemedText type="small">Starts at</ThemedText>
             <TextInput
@@ -421,28 +420,16 @@ export default function PlanScreen() {
         <>
           <SectionTitle>When and how long</SectionTitle>
           <Card>
-            <View style={[styles.row, styles.between]}>
-              <ThemedText type="small">Start date</ThemedText>
-              <TextInput
-                id="start-date"
-                value={startDate}
-                onChangeText={setStartDate}
-                placeholder="YYYY-MM-DD"
-                placeholderTextColor={theme.textSecondary}
-                inputMode="numeric"
-                style={[styles.input, { color: theme.text, borderColor: theme.border }]}
-              />
-            </View>
-            <View style={[styles.row, styles.between]}>
-              <ThemedText type="small">Length</ThemedText>
-              <View style={styles.row}>
-                <Stepper label="−" onPress={() => setDayCount((n) => Math.max(1, n - 1))} />
-                <ThemedText type="smallBold" style={styles.count}>
-                  {dayCount} {dayCount === 1 ? 'day' : 'days'}
-                </ThemedText>
-                <Stepper label="+" onPress={() => setDayCount((n) => Math.min(14, n + 1))} />
-              </View>
-            </View>
+            <DateRangeField
+              label="Trip dates"
+              start={startDate}
+              end={endDate}
+              onChange={(start, end) => {
+                setStartDate(start);
+                setDayCount(daysBetween(start, end) + 1);
+                setProposals(null);
+              }}
+            />
           </Card>
         </>
       )}
