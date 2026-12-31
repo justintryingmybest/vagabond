@@ -17,6 +17,8 @@ export type FeaturedEntry = {
   blurb: string;
   /** What the trip is best for, strongest first. */
   goodFor: Interest[];
+  /** Short place name for its pin on the Plan map, e.g. "Croatia". */
+  place?: string;
 };
 
 export const INTERESTS: Interest[] = ['history', 'outdoors', 'museums', 'culinary', 'nightlife', 'art', 'shopping', 'relaxation'];

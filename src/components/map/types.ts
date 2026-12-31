@@ -11,6 +11,12 @@ export type MapMarker = {
   muted?: boolean;
   /** Pin color, e.g. the color of the trip leg it's in. Defaults to the theme tint. */
   color?: string;
+  /** Called when the pin is tapped. */
+  onPress?: () => void;
+  /** A place to pick (white pill with a colored dot) rather than a numbered stop. */
+  variant?: 'place';
+  /** Leave the pin out when fitting the view, e.g. the starting pins spread across the world. */
+  noFit?: boolean;
 };
 
 export type TripMapProps = {
@@ -26,6 +32,10 @@ export type TripMapProps = {
   /** Initial view when there is nothing to fit to. */
   initialCenter?: LatLng;
   initialZoom?: number;
+  /** Initial view that fits these points; wins over initialCenter/initialZoom. */
+  initialView?: LatLng[];
+  /** Move the view to fit these points whenever `key` changes, e.g. after a search. */
+  focus?: { key: string; points: LatLng[] };
 };
 
 export const AREA_COLORS = ['#0A66FF', '#E0457B', '#1F9D55', '#C27803', '#7C4DFF'];

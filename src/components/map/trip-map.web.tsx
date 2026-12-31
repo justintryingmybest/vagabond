@@ -44,11 +44,15 @@ export function TripMap({
   height = 220,
   initialCenter = { lat: 38.72, lng: -9.14 },
   initialZoom = 4,
+  initialView,
+  focus,
 }: TripMapProps) {
   const theme = useTheme();
   const el = useRef<HTMLDivElement | null>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const pins = useRef<maplibregl.Marker[]>([]);
+  // Place pins that would overlap are folded into the first one, which shows "+n" and zooms in when tapped.
+  const declutter = useRef<() => void>(() => {});
   const onPressRef = useRef(onPress);
   const [ready, setReady] = useState(false);
   onPressRef.current = onPress;
@@ -61,12 +65,14 @@ export function TripMap({
       const m = new maplibregl.Map({
         container: el.current,
         style,
-        center: [initialCenter.lng, initialCenter.lat],
-        zoom: initialZoom,
+        ...(initialView?.length
+          ? { bounds: viewBounds(initialView), fitBoundsOptions: { padding: { top: 40, bottom: 40, left: 90, right: 90 }, maxZoom: 12 } }
+          : { center: [initialCenter.lng, initialCenter.lat] as [number, number], zoom: initialZoom }),
         attributionControl: { compact: true },
       });
       m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
       m.on('click', (e) => onPressRef.current?.({ lat: e.lngLat.lat, lng: e.lngLat.lng }));
+      m.on('move', () => declutter.current());
       m.on('load', () => {
         m.addSource('areas', { type: 'geojson', data: fc([]) });
         m.addSource('route', { type: 'geojson', data: fc([]) });
@@ -175,6 +181,13 @@ export function TripMap({
     );
 
     pins.current.forEach((p) => p.remove());
+    const places: {
+      x: (typeof markers)[number];
+      el: HTMLDivElement;
+      badge: HTMLSpanElement;
+      hidden: LatLng[];
+      pin?: maplibregl.Marker;
+    }[] = [];
     pins.current = markers.map((x) => {
       const dot = document.createElement('div');
       dot.textContent = x.label;
@@ -196,18 +209,89 @@ export function TripMap({
         boxShadow: '0 1px 3px rgba(0,0,0,.3)',
         opacity: x.muted ? '0.45' : '1',
       });
-      return new maplibregl.Marker({ element: dot })
-        .setLngLat([x.location.lng, x.location.lat])
-        .addTo(m);
+      if (x.variant === 'place') {
+        dot.textContent = '';
+        const spot = document.createElement('span');
+        Object.assign(spot.style, { width: '8px', height: '8px', borderRadius: '4px', background: x.color ?? theme.tint, flex: 'none' });
+        const badge = document.createElement('span');
+        Object.assign(badge.style, { color: '#6B7180', fontWeight: '500', display: 'none' });
+        dot.append(spot, document.createTextNode(x.label), badge);
+        places.push({ x, el: dot, badge, hidden: [] });
+        Object.assign(dot.style, {
+          height: '28px',
+          padding: '0 10px 0 8px',
+          gap: '6px',
+          borderRadius: '14px',
+          border: 'none',
+          background: '#fff',
+          color: '#141821',
+          font: '600 13px system-ui, sans-serif',
+          boxShadow: '0 2px 8px rgba(20,24,33,.22)',
+          whiteSpace: 'nowrap',
+        });
+      }
+      if (x.onPress) {
+        const press = x.onPress;
+        dot.style.cursor = 'pointer';
+        dot.setAttribute('role', 'button');
+        dot.tabIndex = 0;
+        // A pin standing in for overlapping ones zooms in to them first.
+        const go = () => {
+          const group = places.find((p) => p.el === dot)?.hidden ?? [];
+          if (group.length) m.fitBounds(viewBounds([x.location, ...group]), { padding: 60, maxZoom: 12, duration: 800 });
+          else press();
+        };
+        dot.addEventListener('click', (e) => {
+          e.stopPropagation();
+          go();
+        });
+        dot.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') go();
+        });
+      }
+      const pin = new maplibregl.Marker({ element: dot }).setLngLat([x.location.lng, x.location.lat]).addTo(m);
+      const place = places.find((p) => p.el === dot);
+      if (place) place.pin = pin;
+      return pin;
     });
+    declutter.current = () => {
+      const kept: { box: DOMRect | { left: number; right: number; top: number; bottom: number }; p: (typeof places)[number] }[] = [];
+      for (const p of places) {
+        const at = m.project([p.x.location.lng, p.x.location.lat]);
+        const w = p.el.offsetWidth || 80;
+        const box = { left: at.x - w / 2 - 4, right: at.x + w / 2 + 4, top: at.y - 18, bottom: at.y + 18 };
+        const over = kept.find((k) => box.left < k.box.right && box.right > k.box.left && box.top < k.box.bottom && box.bottom > k.box.top);
+        p.hidden = [];
+        p.pin?.setOffset([0, 0]);
+        // Zoomed in on a city, pins in the same spot can't be pulled apart by zooming: stack them instead.
+        if (over && m.getZoom() >= 9) {
+          const below = { ...box, top: over.box.bottom, bottom: over.box.bottom + 36 };
+          p.pin?.setOffset([0, below.top + 18 - at.y]);
+          p.el.style.visibility = 'visible';
+          kept.push({ box: below, p });
+        } else if (over) {
+          over.p.hidden.push(p.x.location);
+          p.el.style.visibility = 'hidden';
+        } else {
+          kept.push({ box, p });
+          p.el.style.visibility = 'visible';
+        }
+      }
+      for (const p of places) {
+        p.badge.textContent = p.hidden.length ? `+${p.hidden.length}` : '';
+        p.badge.style.display = p.hidden.length ? 'inline' : 'none';
+      }
+    };
+    declutter.current();
   }, [ready, markers, areas, draft, showRoute, theme.tint]);
 
   // Fit the view when the set of things on the map changes.
-  const fitKey = markers.map((x) => x.id).join('|') + '/' + areas.map((a) => a.id).join('|');
+  const fitMarkers = markers.filter((x) => !x.noFit);
+  const fitKey = fitMarkers.map((x) => x.id).join('|') + '/' + areas.map((a) => a.id).join('|');
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
-    const pts = [...markers.map((x) => x.location), ...areas.flatMap((a) => a.points)];
+    const pts = [...fitMarkers.map((x) => x.location), ...areas.flatMap((a) => a.points)];
     if (pts.length === 0) return;
     if (pts.length === 1) {
       m.jumpTo({ center: [pts[0].lng, pts[0].lat], zoom: 13 });
@@ -217,11 +301,29 @@ export function TripMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, fitKey]);
 
+  // Fly to a picked place.
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready || !focus?.points.length) return;
+    m.fitBounds(viewBounds(focus.points), { padding: 30, maxZoom: 12, duration: 800 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, focus?.key]);
+
   return (
     <View style={[styles.box, { height, borderColor: theme.border }]}>
       <div ref={el} style={{ position: 'absolute', inset: 0 }} />
     </View>
   );
+}
+
+/** Bounds for fitting; a single point gets a small box around it. */
+function viewBounds(pts: LatLng[]): [[number, number], [number, number]] {
+  if (pts.length > 1) return bounds(pts);
+  const p = pts[0];
+  return [
+    [p.lng - 0.1, p.lat - 0.08],
+    [p.lng + 0.1, p.lat + 0.08],
+  ];
 }
 
 const styles = StyleSheet.create({

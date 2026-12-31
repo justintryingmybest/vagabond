@@ -13,18 +13,21 @@ import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
+import { FEATURED } from '@/data/featured';
+import { SAMPLE_CITIES } from '@/integrations/sample/build';
 import { excursions, lodging, places, type PlaceCategory, type PlaceResult } from '@/integrations';
 import { type DailyWeather, getDailyWeather, skyLabel, toF } from '@/integrations/weather';
 import { daysBetween, MAX_TRIP_DAYS } from '@/lib/calendar';
 import { addDays, isIsoDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/costs';
-import { type Airport, airportKm, nearestAirport } from '@/lib/flights';
+import { type Airport, airportKm, nearestAirport, searchAirports } from '@/lib/flights';
 import { type Area, centroid, inAnyArea } from '@/lib/geo';
 import { homeTravelSummary } from '@/lib/home-travel';
 import { fitDays, legDaysLabel, legOfDay, legRanges, moveItem, splitDays } from '@/lib/legs';
 import { rankLodging } from '@/lib/lodging';
 import { ANCHOR_KINDS, anchorLabel, datesAround } from '@/lib/anchor';
 import { type Proposal, proposeItineraries, type TripLeg } from '@/lib/propose';
+import { buildStartPins, type Destination, loadLastView, saveLastView, searchDestinations } from '@/lib/start-map';
 import { uuid } from '@/lib/trip-ops';
 import type { AnchorKind, Day, Interest, LatLng, TripAnchor } from '@/lib/types';
 import { applyRainSwap } from '@/lib/weather-advice';
@@ -71,6 +74,9 @@ function areaName(points: LatLng[], n: number): string {
   return airportKm(a.location, c) < 80 ? a.city : `Area ${n}`;
 }
 
+/** City guide pins on the starting map; featured trips use the brand color. */
+const SAMPLE_COLOR = AREA_COLORS[2];
+
 const SKY_EMOJI: Record<DailyWeather['sky'], string> = { clear: '☀️', cloudy: '⛅', rain: '🌧️', storm: '⛈️', snow: '❄️' };
 
 export default function PlanScreen() {
@@ -112,6 +118,36 @@ export default function PlanScreen() {
   const [daysBefore, setDaysBefore] = useState(2);
   const [daysAfter, setDaysAfter] = useState(2);
 
+  // The starting map: pins for featured trips and sample cities, a "Where to?" search,
+  // and the last planned area for people coming back.
+  const startPins = useMemo(
+    () =>
+      buildStartPins(
+        FEATURED.flatMap((f) => {
+          const t = store.getTrip(f.tripId);
+          if (!t || !f.place) return [];
+          const stops = t.days.flatMap((d) => d.stops).filter((x) => x.kind !== 'flight' && !x.homeTravel).map((x) => x.location);
+          return [{ tripId: f.tripId, place: f.place, title: t.title, stops }];
+        }),
+        SAMPLE_CITIES,
+      ),
+    [store],
+  );
+  const [lastView] = useState(loadLastView);
+  const initialView = lastView ?? startPins.map((p) => p.location);
+  const [welcomeBack, setWelcomeBack] = useState(!!lastView);
+  const [query, setQuery] = useState('');
+  const results = useMemo(() => searchDestinations(query, startPins, searchAirports(query, 10)), [query, startPins]);
+  const [picked, setPicked] = useState<Destination | null>(null);
+  const [focus, setFocus] = useState<{ key: string; points: LatLng[] } | undefined>(undefined);
+  function goTo(d: Destination | null) {
+    setWelcomeBack(false);
+    setPicked(d);
+    setQuery('');
+    // A new key each time, so picking the same place again still moves the map.
+    setFocus((f) => ({ key: String(Number(f?.key ?? 0) + 1), points: d ? d.view : startPins.map((p) => p.location) }));
+  }
+
   const drawing = draft !== null;
   const shown = proposals?.find((p) => p.id === selected);
 
@@ -127,9 +163,22 @@ export default function PlanScreen() {
     ? areas.map((a, i) => ({ id: `leg-${a.id}`, location: centroid(a.points), label: String(i + 1), title: a.name, color: legColor(i) }))
     : [];
   const showPin = eventKind && eventPin && !shown;
+  const startMarkers =
+    !shown && !drawing && !placingPin && areas.length === 0
+      ? startPins.map((p) => ({
+          id: p.id,
+          location: p.location,
+          label: p.label,
+          title: `${p.label}: ${p.detail}`,
+          color: p.kind === 'featured' ? theme.tint : SAMPLE_COLOR,
+          variant: 'place' as const,
+          noFit: true,
+          onPress: () => goTo(p),
+        }))
+      : [];
   const mapMarkers = showPin
     ? [...markers, ...legPins, { id: 'event-pin', location: eventPin, label: '★', title: eventTitle || anchorLabel(eventKind) }]
-    : [...markers, ...legPins];
+    : [...markers, ...legPins, ...startMarkers];
 
   function finishArea() {
     if (!draft || draft.length < 3) return;
@@ -138,6 +187,8 @@ export default function PlanScreen() {
     if (areas.some((a) => a.name === name)) name = `${name} ${areas.filter((a) => a.name.startsWith(name)).length + 1}`;
     const added = { id: `area-${Date.now()}`, name, points: draft, days: 1 };
     const next = [...areas, added];
+    saveLastView(next.flatMap((a) => a.points));
+    setPicked(null);
     // A second area splits the trip into legs, keeping its length.
     if (next.length >= 2) {
       const split = splitDays(totalDays, next.length);
@@ -346,7 +397,7 @@ export default function PlanScreen() {
   }
 
   return (
-    <Screen title="Plan" subtitle="Draw the places you want to go, then pick dates. We'll suggest itineraries.">
+    <Screen title="Plan" subtitle="Find where you want to go, draw the parts to see, then pick dates. We'll suggest itineraries.">
       <SectionTitle>What’s this trip built around?</SectionTitle>
       <View style={[styles.row, styles.wrap, styles.flush]}>
         <Pressable accessibilityRole="radio" accessibilityState={{ checked: !eventKind }} onPress={() => setEventKind(null)}>
@@ -450,8 +501,40 @@ export default function PlanScreen() {
         </Card>
       ) : null}
 
+      <View style={styles.searchWrap}>
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="🔍  Where to? A city, or one of our trips"
+          placeholderTextColor={theme.textSecondary}
+          maxLength={60}
+          accessibilityLabel="Where to?"
+          returnKeyType="search"
+          onSubmitEditing={() => results[0] && goTo(results[0])}
+          style={[styles.input, styles.search, { color: theme.text, borderColor: theme.border, backgroundColor: theme.background }]}
+        />
+        {results.length ? (
+          <Card style={styles.results}>
+            {results.map((r) => (
+              <Pressable key={r.id} accessibilityRole="button" onPress={() => goTo(r)} style={styles.resultRow}>
+                <ThemedText type="smallBold">{r.label}</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                  {r.detail}
+                </ThemedText>
+              </Pressable>
+            ))}
+          </Card>
+        ) : query.trim().length >= 2 ? (
+          <ThemedText type="small" themeColor="textSecondary" style={styles.noMatch}>
+            No match yet. Try a nearby city, or move the map and draw the area.
+          </ThemedText>
+        ) : null}
+      </View>
+
       <View style={styles.mapWrap}>
         <TripMap
+          initialView={initialView}
+          focus={focus}
           height={340}
           areas={areas}
           draft={draft ?? []}
@@ -468,8 +551,6 @@ export default function PlanScreen() {
                 ? (p) => setDraft((d) => [...(d ?? []), p])
                 : undefined
           }
-          initialCenter={{ lat: 38.72, lng: -9.14 }}
-          initialZoom={10}
         />
         {drawing ? (
           <View style={[styles.hint, { backgroundColor: theme.background }]}>
@@ -480,6 +561,47 @@ export default function PlanScreen() {
         ) : null}
       </View>
 
+      {startMarkers.length ? (
+        picked ? (
+          <Card style={styles.picked}>
+            <View style={[styles.row, styles.between, styles.flush]}>
+              <View style={styles.flexText}>
+                <ThemedText type="smallBold">{picked.label}</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">{picked.detail}</ThemedText>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Back to all places" onPress={() => goTo(null)} hitSlop={8}>
+                <ThemedText type="small" themeColor="textSecondary">All places</ThemedText>
+              </Pressable>
+            </View>
+            {picked.tripId ? (
+              <View style={styles.row}>
+                <Button
+                  variant="secondary"
+                  label="See the trip"
+                  onPress={() => router.push({ pathname: '/trip/[id]', params: { id: picked.tripId! } })}
+                />
+              </View>
+            ) : null}
+          </Card>
+        ) : welcomeBack && lastView ? (
+          <View style={[styles.row, styles.between, styles.flush]}>
+            <ThemedText type="small" themeColor="textSecondary" style={styles.flexText}>
+              Picking up where you left off, around {nearestAirport(centroid(lastView)).city}.
+            </ThemedText>
+            <Pressable accessibilityRole="button" onPress={() => goTo(null)} hitSlop={8}>
+              <ThemedText type="small" themeColor="tint">See all places</ThemedText>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={[styles.row, styles.wrap, styles.flush]}>
+            <View style={[styles.legendDot, { backgroundColor: theme.tint }]} />
+            <ThemedText type="small" themeColor="textSecondary">Featured trips</ThemedText>
+            <View style={[styles.legendDot, { backgroundColor: SAMPLE_COLOR }]} />
+            <ThemedText type="small" themeColor="textSecondary">City guides</ThemedText>
+          </View>
+        )
+      ) : null}
+
       <View style={styles.row}>
         {drawing ? (
           <>
@@ -488,7 +610,7 @@ export default function PlanScreen() {
           </>
         ) : (
           <Button
-            label={areas.length ? 'Draw another area' : 'Draw an area'}
+            label={areas.length ? 'Draw another area' : picked ? `Draw an area in ${picked.label}` : 'Draw an area'}
             onPress={() => {
               setPlacingPin(false);
               setDraft([]);
@@ -950,6 +1072,13 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two,
     opacity: 0.95,
   },
+  searchWrap: { marginTop: Spacing.two, zIndex: 2 },
+  search: { width: '100%', height: 44, borderRadius: 22, paddingHorizontal: Spacing.three, fontSize: 15 },
+  results: { marginTop: Spacing.one, paddingVertical: Spacing.one, gap: 0 },
+  resultRow: { paddingVertical: Spacing.two, gap: 2 },
+  noMatch: { marginTop: Spacing.one, marginLeft: Spacing.two },
+  picked: { marginTop: Spacing.two, gap: Spacing.one },
+  legendDot: { width: 8, height: 8, borderRadius: 4 },
   row: { flexDirection: 'row', gap: Spacing.two, alignItems: 'center', marginTop: Spacing.two },
   wrap: { flexWrap: 'wrap' },
   between: { justifyContent: 'space-between', marginTop: 0 },
