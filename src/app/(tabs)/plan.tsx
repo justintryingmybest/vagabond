@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { AirportField } from '@/components/airport-field';
+import { BudgetScale } from '@/components/budget-scale';
 import { DateField, DateRangeField } from '@/components/date-picker';
 import { TripMap } from '@/components/map/trip-map';
 import { AREA_COLORS } from '@/components/map/types';
@@ -18,6 +19,7 @@ import { FEATURED } from '@/data/featured';
 import { SAMPLE_CITIES } from '@/integrations/sample/build';
 import { excursions, lodging, places, type PlaceCategory, type PlaceResult } from '@/integrations';
 import { type DailyWeather, getDailyWeather, skyLabel, toF } from '@/integrations/weather';
+import { type Budget, BUDGET_NAME, budgetRange, budgetSign, loadBudget, saveBudget } from '@/lib/budget';
 import { daysBetween, MAX_TRIP_DAYS } from '@/lib/calendar';
 import { addDays, isIsoDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/costs';
@@ -98,6 +100,7 @@ export default function PlanScreen() {
   const totalDays = legsOn ? areas.reduce((n, a) => n + a.days, 0) : dayCount;
   const endDate = addDays(startDate, totalDays - 1);
   const [interests, setInterests] = useState<Interest[]>(me.interests);
+  const [budget, setBudget] = useState<Budget>(loadBudget);
   const [proposals, setProposals] = useState<Proposal[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -236,7 +239,7 @@ export default function PlanScreen() {
     };
   }
 
-  async function suggest() {
+  async function suggest(budgetNow: Budget = budget) {
     const anchor = readAnchor();
     if (typeof anchor === 'string') return setError(anchor);
     // With an event and no drawn areas, look around the event.
@@ -294,6 +297,7 @@ export default function PlanScreen() {
       ...(legs ? { legs } : {}),
       ...(leaveFrom ? { home: { from: leaveFrom, to: (returnElsewhere && returnTo) || leaveFrom } } : {}),
       interests,
+      budget: budgetNow,
       publishedTrips: published,
       forkCounts: store.forkCounts,
       recentForks: store.recentForks,
@@ -306,6 +310,7 @@ export default function PlanScreen() {
           location: r.location,
           tags: r.tags,
           rating: r.rating,
+          ...(r.priceLevel ? { priceLevel: r.priceLevel } : {}),
           kind: ['restaurant', 'cafe', 'market', 'bar'].includes(r.category) ? ('food' as const) : ('place' as const),
           leg: ai,
         })),
@@ -322,6 +327,7 @@ export default function PlanScreen() {
           bookingUrl: r.bookingUrl,
           provider: r.provider,
           priceCents: r.priceCents,
+          currency: r.currency,
           leg: ai,
         })),
       ),
@@ -736,8 +742,25 @@ export default function PlanScreen() {
         })}
       </View>
 
+      <SectionTitle>Budget</SectionTitle>
+      <BudgetScale
+        value={budget}
+        onChange={(b) => {
+          setBudget(b);
+          saveBudget(b);
+          // Already showing suggestions: redo them for the new budget.
+          if (proposals && !busy) void suggest(b);
+        }}
+      />
+      <ThemedText type="small" themeColor="textSecondary" style={styles.budgetNote}>
+        {budgetSign(budget)} {BUDGET_NAME[budget].toLowerCase()}: about {budgetRange(budget)}, not counting flights.
+      </ThemedText>
+
       <View style={styles.cta}>
-        <Button label={busy ? 'Finding itineraries…' : 'Suggest itineraries'} onPress={suggest} />
+        <ThemedText type="small" themeColor="textSecondary">
+          Suggestions weigh your budget, dates, trip length, weather and interests.
+        </ThemedText>
+        <Button label={busy ? 'Finding itineraries…' : 'Suggest itineraries'} onPress={() => suggest()} />
         {error ? <ThemedText style={{ color: theme.warning }}>{error}</ThemedText> : null}
       </View>
 
@@ -758,21 +781,34 @@ export default function PlanScreen() {
       {proposals ? (
         <>
           <SectionTitle>Suggested itineraries</SectionTitle>
+          {proposals.length > 0 ? (
+            <ThemedText type="small" themeColor="textSecondary" style={styles.note}>
+              Best fit first. Prices are rough estimates per person, not quotes.
+            </ThemedText>
+          ) : null}
           {proposals.length === 0 ? (
             <ThemedText themeColor="textSecondary">Nothing found for these areas yet.</ThemedText>
           ) : null}
-          {proposals.map((p) => (
+          {proposals.map((p, n) => (
             <Card
               key={p.id}
               style={[styles.proposal, selected === p.id && { borderColor: theme.tint, borderWidth: 1.5 }]}>
               <View style={[styles.row, styles.wrap]}>
+                {n === 0 && proposals.length > 1 ? <Pill tone="success" label="Best fit" /> : null}
                 <Pill tone="tint" label={SOURCE_LABEL[p.source]} />
+                {p.fit ? <Pill label={budgetSign(p.fit.estimate.tier)} /> : null}
                 {p.eventName ? <Pill tone="warning" label={p.eventName} /> : null}
                 {p.recentForks ? <Pill label={`${p.recentForks} forks this week`} /> : null}
                 {p.forks ? <Pill label={`${p.forks} forks`} /> : null}
                 {p.weatherAdjusted ? <Pill tone="success" label="Rearranged for weather" /> : null}
               </View>
               <ThemedText type="smallBold">{p.title}</ThemedText>
+              {p.fit ? (
+                <ThemedText type="small">
+                  <ThemedText type="smallBold">Why it fits: </ThemedText>
+                  {p.fit.reasons.join(' · ')}
+                </ThemedText>
+              ) : null}
               <ThemedText type="small" themeColor="textSecondary">
                 {p.blurb}
               </ThemedText>
@@ -1113,6 +1149,7 @@ const styles = StyleSheet.create({
   wide: { minWidth: 0, alignSelf: 'stretch' },
   flexText: { flex: 1 },
   cta: { marginTop: Spacing.four, gap: Spacing.two },
+  budgetNote: { marginTop: Spacing.one },
   stay: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.two, gap: 2 },
   proposal: { marginBottom: Spacing.three, borderWidth: 1, borderColor: 'transparent' },
   legs: { gap: Spacing.two },
