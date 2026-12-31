@@ -8,7 +8,7 @@ import { router } from 'expo-router';
 import { useAuth } from './auth';
 import { useTrips } from './trip-store';
 
-export type AccountReason = 'publish' | 'invite' | 'save';
+export type AccountReason = 'publish' | 'invite' | 'save' | 'photos';
 
 /** Returns a check: true when the visitor was sent to sign up (so the caller stops). */
 export function useAccountGate() {

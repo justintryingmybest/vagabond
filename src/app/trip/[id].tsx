@@ -8,7 +8,7 @@ import { TripMap } from '@/components/map/trip-map';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { ReportTrip } from '@/components/report-trip';
-import { Blurb, BlurbEditor, ReviewEditor, TravelerReview } from '@/components/review-ui';
+import { Blurb, BlurbEditor, ReviewEditor, TravelerReview, type PhotoMode } from '@/components/review-ui';
 import { TripCover } from '@/components/trip-card';
 import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
@@ -19,6 +19,7 @@ import { tripLink, useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { useDailyWeather } from '@/hooks/use-weather';
 import { skyLabel, toF, type DailyWeather } from '@/integrations/weather';
+import { canUploadPhotos } from '@/lib/photo-upload';
 import { balances, expensesFromBookings, formatMoney, settleUp } from '@/lib/costs';
 import { centroid } from '@/lib/geo';
 import { showsPageRecap } from '@/lib/recap';
@@ -272,8 +273,14 @@ function StopRow({
   canRate: boolean;
 }) {
   const store = useTrips();
+  const auth = useAuth();
+  const needAccount = useAccountGate();
   const theme = useTheme();
   const [rating, setRating] = useState(false);
+  // Photos of what was ordered: on food stops, for signed-in travelers.
+  // Visitors are offered an account; builds without accounts don't offer it.
+  const photoMode: PhotoMode =
+    stop.kind !== 'food' ? 'off' : store.cloud && canUploadPhotos() ? 'upload' : auth.cloudAvailable ? 'signin' : 'off';
   const me = store.currentUserId;
   const skipping = stop.skippedBy.includes(me);
   const b = stop.booking;
@@ -311,6 +318,8 @@ function StopRow({
       {rating ? (
         <ReviewEditor
           value={stop.review}
+          photoMode={photoMode}
+          onNeedAccount={() => needAccount('photos')}
           onCancel={() => setRating(false)}
           onSave={(r) => {
             store.setReview(trip.id, stop.id, r);
@@ -318,9 +327,9 @@ function StopRow({
           }}
         />
       ) : (
-        <TravelerReview review={stop.review} by={store.userName(trip.authorId)} />
+        <TravelerReview review={stop.review} by={store.userName(trip.authorId)} stopTitle={stop.title} />
       )}
-      {trip.origin ? <TravelerReview review={stop.originReview} by={trip.origin.authorName} origin /> : null}
+      {trip.origin ? <TravelerReview review={stop.originReview} by={trip.origin.authorName} stopTitle={stop.title} origin /> : null}
 
       <View style={styles.pills}>
         {stop.suggested ? <Pill tone="neutral" label="✨ Suggested by TripFork" /> : null}
@@ -359,7 +368,10 @@ function StopRow({
             onPress={() => store.toggleSkip(trip.id, stop.id)}
           />
           {canRate && !rating ? (
-            <TextAction label={stop.review ? 'Edit rating' : 'Rate'} onPress={() => setRating(true)} />
+            <TextAction
+              label={stop.review ? 'Edit rating' : photoMode !== 'off' ? 'Rate & add photos' : 'Rate'}
+              onPress={() => setRating(true)}
+            />
           ) : null}
         </View>
       ) : null}
