@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AnchorCard } from '@/components/anchor-ui';
 import { TripMap } from '@/components/map/trip-map';
+import { AuthorName, TravelerRow } from '@/components/social-ui';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { ReportTrip } from '@/components/report-trip';
@@ -68,10 +69,13 @@ export default function TripScreen() {
       <Stack.Screen options={{ title: trip.destination }} />
 
       {source ? (
-        <ThemedText type="small" themeColor="textSecondary" style={styles.gapTop}>
-          Forked from “{source.title}” by {store.userName(source.authorId)}
-        </ThemedText>
+        <View style={[styles.gapTop, styles.inline]}>
+          <ThemedText type="small" themeColor="textSecondary">{`Forked from “${source.title}”`}</ThemedText>
+          <AuthorName trip={source} />
+        </View>
       ) : null}
+
+      {trip.publishedAt && !isMember ? <TravelerRow trip={trip} /> : null}
 
       {recap ? <TripRecap trip={trip} handle={authorHandle} role={isOwner ? 'owner' : isMember ? 'member' : 'visitor'} /> : null}
 
@@ -511,6 +515,7 @@ function Costs({ trip }: { trip: Trip }) {
 }
 
 const styles = StyleSheet.create({
+  inline: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   gapTop: { marginTop: Spacing.two },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, marginTop: Spacing.three },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },

@@ -1,17 +1,20 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
+import { Avatar, FollowButton } from '@/components/social-ui';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { FontFamily, Radius, Spacing } from '@/constants/theme';
 import { leaderboard, passportFor } from '@/data/passport-data';
 import { useAuth } from '@/data/auth';
+import { useSocial } from '@/data/social';
 import { useTrips } from '@/data/trip-store';
 import { useTheme } from '@/hooks/use-theme';
 import { PROGRAM_NAMES } from '@/lib/lodging';
 import { COUNTRIES, CONTINENT_COUNT, kmToMi } from '@/lib/passport';
+import { BIO_MAX, cleanBio } from '@/lib/social';
 import type { Interest, LodgingPref, LoyaltyProgram } from '@/lib/types';
 
 const INTERESTS: Interest[] = [
@@ -69,6 +72,8 @@ export default function ProfileScreen() {
           <Stat value={earned.length} label="badges" />
         </View>
       </Card>
+
+      <PublicProfileCard />
 
       <SectionTitle>Passport stamps</SectionTitle>
       <View style={styles.stamps}>
@@ -227,6 +232,107 @@ export default function ProfileScreen() {
   );
 }
 
+/** Name and bio as others see them, a link to the public profile, and who you follow. */
+function PublicProfileCard() {
+  const store = useTrips();
+  const social = useSocial();
+  const theme = useTheme();
+  const { me } = store;
+  const [name, setName] = useState(me.name);
+  const [bio, setBio] = useState(me.bio ?? '');
+  const [editing, setEditing] = useState(false);
+  // In the demo without an account, "You" stands in for the visitor; only accounts have a real name.
+  const canEdit = store.cloud;
+  const input = [styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.background }];
+  return (
+    <>
+      <SectionTitle>Your public profile</SectionTitle>
+      <Card>
+        <View style={styles.headRow}>
+          <Avatar name={me.name} size={48} />
+          <View style={styles.flex}>
+            <ThemedText type="smallBold">{store.cloud ? me.name : 'You'}</ThemedText>
+            {me.bio ? <ThemedText type="small">{me.bio}</ThemedText> : null}
+            <ThemedText type="small" themeColor="textSecondary">
+              {social.following.length === 1 ? 'Following 1 traveler' : `Following ${social.following.length} travelers`}
+            </ThemedText>
+          </View>
+        </View>
+        {editing ? (
+          <>
+            <TextInput
+              accessibilityLabel="Name"
+              value={name}
+              onChangeText={setName}
+              maxLength={60}
+              placeholder="Your name"
+              placeholderTextColor={theme.textSecondary}
+              style={input}
+            />
+            <TextInput
+              accessibilityLabel="Bio"
+              value={bio}
+              onChangeText={setBio}
+              maxLength={BIO_MAX}
+              placeholder="A line about how you travel (optional)"
+              placeholderTextColor={theme.textSecondary}
+              style={input}
+            />
+            <ThemedText type="small" themeColor="textSecondary">{`${bio.length}/${BIO_MAX}`}</ThemedText>
+            <Button
+              label="Save"
+              onPress={() => {
+                const n = name.trim().slice(0, 60);
+                store.updateMe({ ...(n ? { name: n } : {}), bio: cleanBio(bio) });
+                setEditing(false);
+              }}
+            />
+          </>
+        ) : (
+          <View style={styles.pills}>
+            <Button
+              variant="secondary"
+              label="See your public profile"
+              onPress={() => router.push({ pathname: '/u/[handle]', params: { handle: me.handle } })}
+            />
+            {canEdit ? <Button variant="secondary" label="Edit name and bio" onPress={() => setEditing(true)} /> : null}
+          </View>
+        )}
+        <ThemedText type="small" themeColor="textSecondary">
+          Others see your name, username, bio, published trips and follower count. Who you follow and the trips you
+          save are only for you.
+        </ThemedText>
+      </Card>
+
+      {social.followingPeople.length ? (
+        <>
+          <SectionTitle>Following</SectionTitle>
+          <Card style={styles.board}>
+            {social.followingPeople.map((p) => (
+              <View key={p.id} style={styles.boardRow}>
+                <Avatar name={p.name} size={32} />
+                <Pressable
+                  accessibilityRole="link"
+                  disabled={!p.handle}
+                  style={styles.flex}
+                  onPress={() => p.handle && router.push({ pathname: '/u/[handle]', params: { handle: p.handle } })}>
+                  <ThemedText type="smallBold" numberOfLines={1}>
+                    {p.name}
+                  </ThemedText>
+                  {p.handle ? (
+                    <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>{`@${p.handle}`}</ThemedText>
+                  ) : null}
+                </Pressable>
+                <FollowButton travelerId={p.id} name={p.name} />
+              </View>
+            ))}
+          </Card>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 function Stat({ value, label }: { value: string | number; label: string }) {
   return (
     <View style={styles.stat}>
@@ -279,4 +385,5 @@ const styles = StyleSheet.create({
   note: { marginTop: Spacing.two },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   gapTop: { marginTop: Spacing.two },
+  input: { borderWidth: 1, borderRadius: Radius.md, fontFamily: FontFamily[500], paddingHorizontal: Spacing.three, paddingVertical: 12, fontSize: 16 },
 });

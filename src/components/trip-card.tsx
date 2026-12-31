@@ -5,6 +5,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Card, Gradient, Pill } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
+import { AuthorName, SaveButton } from '@/components/social-ui';
+import type { Author } from '@/data/social';
 import { useTrips } from '@/data/trip-store';
 import { anchorEmoji, anchorSummary } from '@/lib/anchor';
 import { dateRange } from '@/lib/recap';
@@ -27,8 +29,22 @@ export function coverFor(id: string): readonly [string, string] {
   return COVERS[h % COVERS.length];
 }
 
-export function TripCard({ trip, showAuthor = false }: { trip: Trip; showAuthor?: boolean }) {
-  const { userName, forkCounts, recentForks } = useTrips();
+export function TripCard({
+  trip,
+  showAuthor = false,
+  author,
+}: {
+  trip: Trip;
+  /** Other people's trips: who took it (leads to their profile) and Want to go. */
+  showAuthor?: boolean;
+  /** The author, for trips loaded from elsewhere that the store doesn't know (implies showAuthor). */
+  author?: Author;
+}) {
+  const store = useTrips();
+  const { forkCounts, recentForks } = store;
+  const userName = (id: string) => (author && id === trip.authorId ? author.name : store.userName(id));
+  const social = showAuthor || !!author;
+  const others = trip.authorId !== store.currentUserId;
   const stops = trip.days.reduce((n, d) => n + d.stops.length, 0);
   const toBook = trip.days.flatMap((d) => d.stops).filter((s) => s.booking.status === 'to_book');
   const forks = forkCounts[trip.id] ?? 0;
@@ -40,52 +56,61 @@ export function TripCard({ trip, showAuthor = false }: { trip: Trip; showAuthor?
   const must = shared ? reviewCounts(trip).must : 0;
 
   return (
-    <Link href={{ pathname: '/trip/[id]', params: { id: trip.id } }} asChild>
-      <Pressable style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.99 : 1 }] })}>
-        <Card style={styles.card}>
-          <Gradient colors={coverFor(trip.id)} style={styles.cover}>
-            <ThemedText style={styles.emoji}>{trip.coverEmoji}</ThemedText>
-            <View style={[styles.coverText, styles.pushDown]}>
-              <ThemedText type="caption" style={styles.coverCaption} numberOfLines={1}>
-                {trip.destination}
-              </ThemedText>
-              <ThemedText type="heading" style={styles.coverTitle} numberOfLines={2}>
-                {trip.title}
-              </ThemedText>
-            </View>
-            {forks > 0 ? (
-              <View style={styles.forkBadge}>
-                <ThemedText type="caption" style={styles.forkText}>
-                  {`${forks} forks`}
+    <Card style={styles.card}>
+      <Link href={{ pathname: '/trip/[id]', params: { id: trip.id } }} asChild>
+        <Pressable style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.99 : 1 }] })}>
+          <View>
+            <Gradient colors={coverFor(trip.id)} style={styles.cover}>
+              <ThemedText style={styles.emoji}>{trip.coverEmoji}</ThemedText>
+              <View style={[styles.coverText, styles.pushDown]}>
+                <ThemedText type="caption" style={styles.coverCaption} numberOfLines={1}>
+                  {trip.destination}
+                </ThemedText>
+                <ThemedText type="heading" style={styles.coverTitle} numberOfLines={2}>
+                  {trip.title}
                 </ThemedText>
               </View>
-            ) : null}
-          </Gradient>
-          <View style={styles.body}>
-            <ThemedText type="small" themeColor="textSecondary">
-              {trip.days.length} days · {stops} stops
-              {showAuthor ? ` · by ${userName(trip.authorId)}` : ''}
-            </ThemedText>
-            {note ? (
-              <ThemedText type="small" numberOfLines={3} accessibilityLabel={`${note.by}’s note: ${note.text}`}>
-                <ThemedText type="small" style={styles.quote}>{`“${note.text}”`}</ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">{` · ${note.by}`}</ThemedText>
+              {forks > 0 ? (
+                <View style={styles.forkBadge}>
+                  <ThemedText type="caption" style={styles.forkText}>
+                    {`${forks} forks`}
+                  </ThemedText>
+                </View>
+              ) : null}
+            </Gradient>
+            <View style={styles.body}>
+              <ThemedText type="small" themeColor="textSecondary">
+                {trip.days.length} days · {stops} stops
               </ThemedText>
-            ) : null}
-            <View style={styles.pills}>
-              {must > 0 ? <Pill tone="success" label={`✓ ${must} must do${must > 1 ? 's' : ''}`} /> : null}
-              {trip.members.length > 1 ? <Pill label={`${trip.members.length} travelers`} /> : null}
-              {toBook.length > 0 ? <Pill tone="warning" label={`${toBook.length} to book`} /> : null}
-              {trip.anchor ? <Pill tone="tint" label={`${anchorEmoji(trip.anchor.kind)} ${anchorSummary(trip.anchor)}`} /> : null}
-              {trip.event ? <Pill tone="warning" label={`${trip.event.name} · ${trip.event.when}`} /> : null}
-              {recent >= 5 ? <Pill tone="success" label={`Trending · ${recent} this week`} /> : null}
-              {trip.publishedAt ? <Pill tone="tint" label="Published" /> : null}
-              {trip.forkedFromId ? <Pill label="Forked" /> : null}
+              {note ? (
+                <ThemedText type="small" numberOfLines={3} accessibilityLabel={`${note.by}’s note: ${note.text}`}>
+                  <ThemedText type="small" style={styles.quote}>{`“${note.text}”`}</ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">{` · ${note.by}`}</ThemedText>
+                </ThemedText>
+              ) : null}
+              <View style={styles.pills}>
+                {must > 0 ? <Pill tone="success" label={`✓ ${must} must do${must > 1 ? 's' : ''}`} /> : null}
+                {trip.members.length > 1 ? <Pill label={`${trip.members.length} travelers`} /> : null}
+                {toBook.length > 0 ? <Pill tone="warning" label={`${toBook.length} to book`} /> : null}
+                {trip.anchor ? <Pill tone="tint" label={`${anchorEmoji(trip.anchor.kind)} ${anchorSummary(trip.anchor)}`} /> : null}
+                {trip.event ? <Pill tone="warning" label={`${trip.event.name} · ${trip.event.when}`} /> : null}
+                {recent >= 5 ? <Pill tone="success" label={`Trending · ${recent} this week`} /> : null}
+                {trip.publishedAt ? <Pill tone="tint" label="Published" /> : null}
+                {trip.forkedFromId ? <Pill label="Forked" /> : null}
+              </View>
             </View>
           </View>
-        </Card>
-      </Pressable>
-    </Link>
+        </Pressable>
+      </Link>
+      {social ? (
+        <View style={styles.footer}>
+          <View style={styles.flex}>
+            <AuthorName trip={trip} author={author} />
+          </View>
+          {others && trip.publishedAt ? <SaveButton trip={trip} /> : null}
+        </View>
+      ) : null}
+    </Card>
   );
 }
 
@@ -114,6 +139,15 @@ const styles = StyleSheet.create({
   forkText: { color: '#fff' },
   body: { padding: Spacing.three, paddingTop: 12, gap: Spacing.two },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    paddingBottom: Spacing.three,
+    marginTop: -Spacing.one,
+  },
+  flex: { flex: 1, minWidth: 0 },
   quote: { fontStyle: 'italic' },
 });
 

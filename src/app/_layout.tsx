@@ -13,6 +13,7 @@ import { useColorScheme } from 'react-native';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { Colors, FontFamily } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/data/auth';
+import { SocialProvider } from '@/data/social';
 import { TripStoreProvider } from '@/data/trip-store';
 
 SplashScreen.preventAutoHideAsync();
@@ -32,8 +33,10 @@ export default function RootLayout() {
     <ThemeProvider value={colorScheme === 'dark' ? navDark : navLight}>
       <AuthProvider>
         <TripStoreProvider>
-          <AnimatedSplashOverlay />
-          <Routes />
+          <SocialProvider>
+            <AnimatedSplashOverlay />
+            <Routes />
+          </SocialProvider>
         </TripStoreProvider>
       </AuthProvider>
     </ThemeProvider>
@@ -82,6 +85,7 @@ function Routes() {
       {/* Public trip pages and forking work signed out. */}
       <Stack.Screen name="t/[slug]" options={{ title: 'Trip', headerBackTitle: 'Back' }} />
       <Stack.Screen name="fork/[id]" options={{ title: 'Fork this trip', headerBackTitle: 'Back' }} />
+      <Stack.Screen name="u/[handle]" options={{ title: 'Traveler', headerBackTitle: 'Back' }} />
     </Stack>
   );
 }

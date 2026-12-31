@@ -9,6 +9,7 @@ import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { ReportTrip } from '@/components/report-trip';
 import { Blurb, TravelerReview } from '@/components/review-ui';
+import { TravelerRow } from '@/components/social-ui';
 import { TripCover } from '@/components/trip-card';
 import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
@@ -59,6 +60,8 @@ export default function PublicTripScreen() {
   return (
     <Screen inTabs={false} hero={<TripCover trip={trip} byline={`by @${author.handle}`} />}>
       <Stack.Screen options={{ title: trip.destination }} />
+
+      {isOwner ? null : <TravelerRow trip={trip} author={author} />}
 
       <View style={styles.pills}>
         <Pill tone="tint" label={forks === 0 ? 'New, fork it first' : forks === 1 ? 'Forked once' : `Forked ${forks} times`} />

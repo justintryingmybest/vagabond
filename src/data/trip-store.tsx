@@ -25,6 +25,7 @@ import { supabase } from '@/lib/supabase';
 import { siteUrl } from '@/lib/supabase-config';
 import * as ops from '@/lib/trip-ops';
 import { setDayBlurb, setReview, setTripBlurb } from '@/lib/review';
+import { cleanBio } from '@/lib/social';
 import type { Booking, RecapSettings, Stop, StopReview, Trip, User } from '@/lib/types';
 
 import { useAuth } from './auth';
@@ -212,12 +213,13 @@ function DemoStore({ children }: { children: ReactNode }) {
 const featured = seedTrips.filter((t) => t.visibility === 'public' && t.publishedAt);
 
 type Prefs = Partial<Pick<User, 'interests' | 'lodging' | 'loyalty'>>;
-type ProfileRow = { id: string; handle: string; name: string; prefs?: Prefs | null };
+type ProfileRow = { id: string; handle: string; name: string; bio?: string | null; prefs?: Prefs | null };
 
 const toUser = (p: ProfileRow): User => ({
   id: p.id,
   name: p.name,
   handle: p.handle,
+  bio: p.bio ?? '',
   interests: p.prefs?.interests ?? [],
   lodging: p.prefs?.lodging ?? 'any',
   loyalty: p.prefs?.loyalty ?? [],
@@ -263,10 +265,14 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       t.members.forEach((m) => ids.add(m.userId));
     }
     // Other people's preferences aren't readable; only your own, via my_prefs().
-    const [profRes, prefsRes] = await Promise.all([
-      db.from('profiles').select('id, handle, name').in('id', [...ids]),
+    const [withBio, prefsRes] = await Promise.all([
+      db.from('profiles').select('id, handle, name, bio').in('id', [...ids]),
       db.rpc('my_prefs'),
     ]);
+    // Before migration 0010 there's no bio column.
+    const profRes: { data: unknown; error: unknown } = withBio.error
+      ? await db.from('profiles').select('id, handle, name').in('id', [...ids])
+      : withBio;
     if (!profRes.error) {
       const myPrefs = (prefsRes.data ?? {}) as Prefs;
       setProfiles(
@@ -453,6 +459,8 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
             .from('profiles')
             .update({
               name: updated.name,
+              // Sent only when it changes, so other edits work before migration 0010 adds it.
+              ...('bio' in patch ? { bio: cleanBio(updated.bio) } : {}),
               prefs: { interests: updated.interests, lodging: updated.lodging, loyalty: updated.loyalty },
             })
             .eq('id', userId);

@@ -24,6 +24,8 @@ export type User = {
   id: string;
   name: string;
   handle: string;
+  /** A short public line about them, shown on their profile (at most 160 characters, plain text). */
+  bio?: string;
   interests: Interest[];
   lodging: LodgingPref;
   loyalty: LoyaltyProgram[];

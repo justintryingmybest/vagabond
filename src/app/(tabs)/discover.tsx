@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { FeaturedTrips } from '@/components/featured-trips';
 import { Screen } from '@/components/screen';
+import { FollowingFeed } from '@/components/social-lists';
 import { ThemedText } from '@/components/themed-text';
 import { TripCard } from '@/components/trip-card';
 import { Pill, SectionTitle } from '@/components/ui';
@@ -33,6 +34,8 @@ export default function DiscoverScreen() {
   return (
     <Screen title="Discover" subtitle="Real trips people took. Fork one to make it yours.">
       <FeaturedTrips />
+
+      <FollowingFeed />
 
       <SectionTitle>Trending this week</SectionTitle>
       {trending.map((t) => (

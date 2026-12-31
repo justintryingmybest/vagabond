@@ -3,6 +3,7 @@ import { Pressable } from 'react-native';
 
 import { Hero } from '@/components/hero';
 import { Screen } from '@/components/screen';
+import { WantToGo } from '@/components/social-lists';
 import { ThemedText } from '@/components/themed-text';
 import { TripCard } from '@/components/trip-card';
 import { SectionTitle } from '@/components/ui';
@@ -45,6 +46,7 @@ export default function TripsScreen() {
       ) : (
         upcoming.map((t) => <TripCard key={t.id} trip={t} />)
       )}
+      <WantToGo />
       {past.length > 0 ? (
         <>
           <SectionTitle>Published</SectionTitle>
