@@ -166,6 +166,8 @@ export type Stop = {
   review?: StopReview;
   /** On a forked trip: the original traveler's rating and blurb. */
   originReview?: StopReview;
+  /** Added by TripFork when a fork was made longer, not picked by any traveler. Shown with a "Suggested" label. */
+  suggested?: boolean;
 };
 
 export type Day = {

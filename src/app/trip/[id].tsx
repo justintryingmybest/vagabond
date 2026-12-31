@@ -323,6 +323,7 @@ function StopRow({
       {trip.origin ? <TravelerReview review={stop.originReview} by={trip.origin.authorName} origin /> : null}
 
       <View style={styles.pills}>
+        {stop.suggested ? <Pill tone="neutral" label="✨ Suggested by TripFork" /> : null}
         {b.status === 'to_book' ? (
           <Pill tone="warning" label={owner ? `${owner} to book` : 'Needs booking'} />
         ) : null}
