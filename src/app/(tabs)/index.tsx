@@ -23,6 +23,11 @@ export default function TripsScreen() {
         action="Plan a trip"
         onAction={() => router.push('/plan')}
       />
+      <Pressable accessibilityRole="button" onPress={() => router.push('/import')} style={{ marginTop: 8 }}>
+        <ThemedText type="smallBold" themeColor="tint">
+          Been somewhere already? Add a past trip from your notes or photos ›
+        </ThemedText>
+      </Pressable>
       {notice ? (
         <Pressable accessibilityRole="button" accessibilityHint="Dismiss" onPress={dismissNotice}>
           <ThemedText type="small" themeColor="success" style={{ marginTop: 8 }}>
@@ -40,7 +45,7 @@ export default function TripsScreen() {
         <ThemedText themeColor="textSecondary">Loading your trips…</ThemedText>
       ) : upcoming.length === 0 ? (
         <ThemedText themeColor="textSecondary">
-          No trips yet. Plan one, fork one from Discover, or open an invite link from a friend.
+          No trips yet. Plan one, fork one from Discover, add a past trip, or open an invite link from a friend.
         </ThemedText>
       ) : (
         upcoming.map((t) => <TripCard key={t.id} trip={t} />)

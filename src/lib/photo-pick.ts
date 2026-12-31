@@ -12,7 +12,11 @@ const LONG_SIDE = 1600;
 export async function pickPhotoJpeg(): Promise<Uint8Array | null> {
   const res = await launchImageLibraryAsync({ mediaTypes: ['images'], exif: false, quality: 1 });
   if (res.canceled || !res.assets?.length) return null;
-  const a = res.assets[0];
+  return assetToJpeg(res.assets[0]);
+}
+
+/** Redraws one picked photo as a fresh JPEG with no metadata. Also used for importing a trip's photos. */
+export async function assetToJpeg(a: { uri: string; width: number; height: number }): Promise<Uint8Array> {
   const ctx = ImageManipulator.manipulate(a.uri);
   if (Math.max(a.width, a.height) > LONG_SIDE) {
     ctx.resize(a.width >= a.height ? { width: LONG_SIDE } : { height: LONG_SIDE });

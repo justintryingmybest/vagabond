@@ -30,7 +30,8 @@ import { shareLink } from '@/lib/share';
 import { weatherTips } from '@/lib/weather-advice';
 
 export default function TripScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `note`: a one-off message from the screen that made the trip, e.g. photos an import couldn't save.
+  const { id, note } = useLocalSearchParams<{ id: string; note?: string }>();
   const store = useTrips();
   const auth = useAuth();
   const needAccount = useAccountGate();
@@ -70,6 +71,12 @@ export default function TripScreen() {
       {source ? (
         <ThemedText type="small" themeColor="textSecondary" style={styles.gapTop}>
           Forked from “{source.title}” by {store.userName(source.authorId)}
+        </ThemedText>
+      ) : null}
+
+      {note ? (
+        <ThemedText type="small" themeColor="warning" style={styles.gapTop}>
+          {note.slice(0, 200)}
         </ThemedText>
       ) : null}
 

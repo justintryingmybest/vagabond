@@ -38,14 +38,18 @@ export function photoSrc(raw: unknown, site: string, uploads = ''): string | nul
   return path && /^https:\/\/[^/]+\/.*\/$/.test(uploads) ? `${uploads}${path}` : null;
 }
 
-/** Every allowed photo in the trip, in trip order, with the stop it belongs to. */
-export function tripPhotos(trip: Pick<Trip, 'days'>, site: string): { stopId: string; src: string }[] {
-  const out: { stopId: string; src: string }[] = [];
+/**
+ * Every allowed photo in the trip, in trip order, with the stop it belongs
+ * to and its saved entry (`ref`). Pass `uploads` to include uploaded photos
+ * (e.g. from an imported trip).
+ */
+export function tripPhotos(trip: Pick<Trip, 'days'>, site: string, uploads = ''): { stopId: string; src: string; ref: string }[] {
+  const out: { stopId: string; src: string; ref: string }[] = [];
   for (const d of trip.days)
     for (const s of d.stops)
       for (const p of Array.isArray(s.photos) ? s.photos : []) {
-        const src = photoSrc(p, site);
-        if (src) out.push({ stopId: s.id, src });
+        const src = photoSrc(p, site, uploads);
+        if (src) out.push({ stopId: s.id, src, ref: p });
       }
   return out;
 }

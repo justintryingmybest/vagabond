@@ -17,6 +17,8 @@ import { useTheme } from '@/hooks/use-theme';
 import { renderRecap, shareImage } from '@/lib/recap-image.web';
 import { playRouteVideo, renderRouteVideo, shareVideo, videoSupported, type RoutePlayer, type VideoResult } from '@/lib/recap-video.web';
 import { recapPhotos, recapView } from '@/lib/recap';
+import { photoSrc } from '@/lib/photos';
+import { photoUploadsBase } from '@/lib/supabase-config';
 import type { Trip } from '@/lib/types';
 
 import type { TripRecapProps } from './trip-recap';
@@ -253,7 +255,7 @@ function usePhotos(paths: string[]): { blobs: Blob[]; ok: number[] } | null {
     let cancelled = false;
     Promise.all(
       paths.map((p) =>
-        fetch(p)
+        fetch(photoSrc(p, '', photoUploadsBase) ?? 'about:blank')
           .then((r) => (r.ok ? r.blob() : null))
           .catch(() => null),
       ),

@@ -18,7 +18,7 @@ import { photoSrc, tripPhotos } from '@/lib/photos';
 import { dateRange } from '@/lib/recap';
 import { reviewCounts } from '@/lib/review';
 import { slideshowPhotos } from '@/lib/slideshow';
-import { siteUrl } from '@/lib/supabase-config';
+import { photoUploadsBase, siteUrl } from '@/lib/supabase-config';
 import type { Interest, Trip } from '@/lib/types';
 
 /** Site photos load from this site on the web, and from tripfork.app in the iOS app. */
@@ -106,7 +106,7 @@ function useSlideshow(photos: string[], offset: number) {
 function FeaturedCard({ trip, feature, offset }: { trip: Trip; feature: RankedFeature; offset: number }) {
   const { userName } = useTrips();
   const photos = useMemo(
-    () => slideshowPhotos(photoSrc(feature.entry.cover, photoSite), tripPhotos(trip, photoSite).map((p) => p.src)),
+    () => slideshowPhotos(photoSrc(feature.entry.cover, photoSite), tripPhotos(trip, photoSite, photoUploadsBase).map((p) => p.src)),
     [feature.entry.cover, trip],
   );
   const { ref, src, index } = useSlideshow(photos, offset);

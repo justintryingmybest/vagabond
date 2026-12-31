@@ -19,7 +19,7 @@ import { photoSrc } from '@/lib/photos';
 import { recapStats, routeStops, showsPageRecap } from '@/lib/recap';
 import { reviewCounts } from '@/lib/review';
 import { linkHost, safeUrl } from '@/lib/safe-url';
-import { siteUrl } from '@/lib/supabase-config';
+import { photoUploadsBase, siteUrl } from '@/lib/supabase-config';
 import type { Stop } from '@/lib/types';
 
 /** Site photos load from this site on the web, and from tripfork.app in the iOS app. */
@@ -127,7 +127,7 @@ export default function PublicTripScreen() {
 
 function PublicStop({ stop: s, by, originBy }: { stop: Stop; by: string; originBy?: string }) {
   const link = safeUrl(s.booking.url);
-  const photos = (s.photos ?? []).map((p) => photoSrc(p, photoSite)).filter((p): p is string => !!p);
+  const photos = (s.photos ?? []).map((p) => photoSrc(p, photoSite, photoUploadsBase)).filter((p): p is string => !!p);
   return (
     <View style={styles.stopBlock}>
       <View style={styles.stop}>
