@@ -7,7 +7,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
-import { travelerNote } from '@/components/trip-card';
+import { travelerNote, tripHref } from '@/components/trip-card';
 import { Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { FEATURED } from '@/data/featured';
@@ -104,7 +104,7 @@ function useSlideshow(photos: string[], offset: number) {
 }
 
 function FeaturedCard({ trip, feature, offset }: { trip: Trip; feature: RankedFeature; offset: number }) {
-  const { userName } = useTrips();
+  const { userName, currentUserId } = useTrips();
   const photos = useMemo(
     () => slideshowPhotos(photoSrc(feature.entry.cover, photoSite), tripPhotos(trip, photoSite, photoUploadsBase).map((p) => p.src)),
     [feature.entry.cover, trip],
@@ -114,7 +114,7 @@ function FeaturedCard({ trip, feature, offset }: { trip: Trip; feature: RankedFe
   const note = travelerNote(trip, userName);
   const must = reviewCounts(trip).must;
   return (
-    <Link href={{ pathname: '/trip/[id]', params: { id: trip.id } }} asChild>
+    <Link href={tripHref(trip, currentUserId)} asChild>
       <Pressable
         accessibilityLabel={`${trip.title}. ${feature.reason}.`}
         style={({ pressed }) => ({
