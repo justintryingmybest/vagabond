@@ -9,7 +9,7 @@ import { TripMap } from '@/components/map/trip-map';
 import { AuthorName, TravelerRow } from '@/components/social-ui';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { CostEditor, DayCostText, StopCostText, TripFitCard } from '@/components/price-ui';
+import { CostEditor, DayCostText, StopMeta, TripFitCard } from '@/components/price-ui';
 import { ReportTrip } from '@/components/report-trip';
 import { TripQuestions } from '@/components/trip-questions';
 import { Blurb, BlurbEditor, ReviewEditor, TravelerReview, type PhotoMode } from '@/components/review-ui';
@@ -27,13 +27,13 @@ import { skyLabel, toF, type DailyWeather } from '@/integrations/weather';
 import { canUploadPhotos } from '@/lib/photo-upload';
 import { balances, expensesFromBookings, formatMoney, settleUp } from '@/lib/costs';
 import { centroid } from '@/lib/geo';
-import { dayCost, pricedLegs, stopPrice, travelCosts, tripCurrency, tripFit, type PriceView } from '@/lib/prices';
+import { dayCost, pricedLegs, stopFacts, travelCosts, tripCurrency, tripFit, type PriceView } from '@/lib/prices';
 import { showsPageRecap } from '@/lib/recap';
 import { REVIEW_NOTE_MAX, TRIP_BLURB_MAX } from '@/lib/review';
 import type { Stop, Trip } from '@/lib/types';
 import { linkHost, safeUrl } from '@/lib/safe-url';
 import { shareLink } from '@/lib/share';
-import { dayTravel, tripLegs } from '@/lib/travel';
+import { dayTravel, tripLegs, type Leg } from '@/lib/travel';
 import { weatherTips } from '@/lib/weather-advice';
 
 export default function TripScreen() {
@@ -287,7 +287,7 @@ function Itinerary({ trip, interactive, canRate }: { trip: Trip; interactive: bo
                       onPick={canRate ? (mode) => store.setTravelMode(trip.id, s.id, mode) : undefined}
                     />
                   ) : null}
-                  <StopRow trip={trip} stop={s} index={n + 1} interactive={interactive} canRate={canRate} />
+                  <StopRow trip={trip} stop={s} leg={leg} index={n + 1} interactive={interactive} canRate={canRate} />
                 </View>
               );
             })}
@@ -318,12 +318,15 @@ function WeatherChip({ w }: { w?: DailyWeather }) {
 function StopRow({
   trip,
   stop,
+  leg,
   index,
   interactive,
   canRate,
 }: {
   trip: Trip;
   stop: Stop;
+  /** The way into this stop; when the stop is itself the journey, its time and cost show here. */
+  leg?: Leg;
   index: number;
   interactive: boolean;
   canRate: boolean;
@@ -367,6 +370,12 @@ function StopRow({
           <ThemedText type="small" themeColor="textSecondary">
             {[stop.startTime, stop.kind, ...stop.tags].filter(Boolean).join(' · ')}
           </ThemedText>
+          {pricing ? null : (
+            <StopMeta
+              facts={stopFacts(trip, stop, interactive ? 'member' : 'public', leg)}
+              paidBy={interactive ? undefined : store.userName(trip.authorId)}
+            />
+          )}
         </View>
       </View>
 
@@ -375,19 +384,16 @@ function StopRow({
       {pricing ? (
         <CostEditor
           value={stop.cost}
+          duration={stop.durationMin}
           currency={tripCurrency(trip)}
           onCancel={() => setPricing(false)}
-          onSave={(c) => {
+          onSave={(c, minutes) => {
             store.setStopCost(trip.id, stop.id, c);
+            store.setStopDuration(trip.id, stop.id, minutes);
             setPricing(false);
           }}
         />
-      ) : (
-        <StopCostText
-          price={stopPrice(trip, stop, interactive ? 'member' : 'public')}
-          paidBy={interactive ? undefined : store.userName(trip.authorId)}
-        />
-      )}
+      ) : null}
 
       {rating ? (
         <ReviewEditor
@@ -442,7 +448,7 @@ function StopRow({
             onPress={() => store.toggleSkip(trip.id, stop.id)}
           />
           {canRate && !pricing ? (
-            <TextAction label={stop.cost ? 'Edit estimate' : 'Add cost estimate'} onPress={() => setPricing(true)} />
+            <TextAction label={stop.cost || stop.durationMin ? 'Edit time & cost' : 'Add time & cost'} onPress={() => setPricing(true)} />
           ) : null}
           {canRate && !rating ? (
             <TextAction

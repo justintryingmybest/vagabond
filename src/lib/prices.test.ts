@@ -83,9 +83,24 @@ test('travel costs between stops add to day totals', () => {
   assert.equal(formatTotal(day), '€4');
 });
 
-test('currencies are kept apart, not converted', () => {
+test('other currencies are converted into the trip’s at the approximate rate', () => {
   const t = setStopCost(trip(), 'beach', { lowCents: 1000, currency: 'USD', per: 'person' });
-  assert.equal(formatTotal(tripCost(t, 'public')), '€25–30 + $10');
+  const total = tripCost(t, 'public');
+  assert.deepEqual(total.converted, ['USD']);
+  assert.equal(total.totals.length, 1);
+  assert.equal(formatTotal(total), '€30–40');
+  // A currency with no rate stays apart rather than being guessed.
+  const odd = setStopCost(trip(), 'beach', { lowCents: 1000, currency: 'XYZ', per: 'person' });
+  assert.equal(tripCost(odd, 'public').totals.length, 2);
+});
+
+test('totals split into flights, stays, food and things to do, and getting around', () => {
+  const t = setStopCost(trip(), 'beach', { lowCents: 30000, currency: 'EUR', per: 'person' });
+  t.days[1].stops[0].kind = 'flight';
+  const c = tripCost(t, 'member');
+  assert.equal(c.byCategory.flights?.lowCents, 30000);
+  assert.equal(c.byCategory.doing?.lowCents, 1500 + 6000);
+  assert.equal(c.byCategory.around?.lowCents, 1000);
 });
 
 test('bad costs are dropped', () => {

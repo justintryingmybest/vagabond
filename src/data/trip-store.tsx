@@ -25,7 +25,7 @@ import { supabase } from '@/lib/supabase';
 import { siteUrl } from '@/lib/supabase-config';
 import * as ops from '@/lib/trip-ops';
 import { unpublished } from '@/lib/draft';
-import { setSharePaid, setStopCost, setSuitedFor } from '@/lib/prices';
+import { setSharePaid, setStopCost, setStopDuration, setSuitedFor } from '@/lib/prices';
 import { setDayBlurb, setReview, setTripBlurb } from '@/lib/review';
 import { cleanBio } from '@/lib/social';
 import { setTravelMode } from '@/lib/travel';
@@ -69,6 +69,8 @@ type TripStore = {
   setTripBlurb: (tripId: string, text: string) => void;
   /** A stop's estimated cost. Undefined clears it. */
   setStopCost: (tripId: string, stopId: string, cost: CostEstimate | undefined) => void;
+  /** How long a stop takes, in minutes. Undefined clears it. */
+  setStopDuration: (tripId: string, stopId: string, minutes: number | undefined) => void;
   /** Who the trip suited. */
   setSuitedFor: (tripId: string, list: TripAudience[]) => void;
   /** Author only: show what each traveler paid on the public page. */
@@ -192,6 +194,7 @@ function DemoStore({ children }: { children: ReactNode }) {
       setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),
       setStopCost: (tripId, stopId, cost) => editTrip(tripId, (t) => setStopCost(t, stopId, cost)),
       setSuitedFor: (tripId, list) => editTrip(tripId, (t) => setSuitedFor(t, list)),
+      setStopDuration: (tripId, stopId, minutes) => editTrip(tripId, (t) => setStopDuration(t, stopId, minutes)),
       setSharePaid: (tripId, on) => editTrip(tripId, (t) => setSharePaid(t, on, me)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, me)),
       publish: (tripId) => editTrip(tripId, published),
@@ -501,6 +504,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       setTripBlurb: (tripId, text) => editTrip(tripId, (t) => setTripBlurb(t, text)),
       setStopCost: (tripId, stopId, cost) => editTrip(tripId, (t) => setStopCost(t, stopId, cost)),
       setSuitedFor: (tripId, list) => editTrip(tripId, (t) => setSuitedFor(t, list)),
+      setStopDuration: (tripId, stopId, minutes) => editTrip(tripId, (t) => setStopDuration(t, stopId, minutes)),
       setSharePaid: (tripId, on) => editTrip(tripId, (t) => setSharePaid(t, on, userId)),
       castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, userId)),
       publish: (tripId) => editTrip(tripId, published),
