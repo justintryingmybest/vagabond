@@ -23,7 +23,8 @@ export function pickPhotoJpeg(): Promise<Uint8Array | null> {
   });
 }
 
-async function redraw(file: File): Promise<Uint8Array> {
+/** Redraws one picked file as a fresh JPEG with no metadata. Also used for importing a trip's photos. */
+export async function redraw(file: Blob): Promise<Uint8Array> {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
   const scale = Math.min(1, LONG_SIDE / Math.max(bmp.width, bmp.height));
   const canvas = document.createElement('canvas');

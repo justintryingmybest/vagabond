@@ -5,6 +5,7 @@ import type { Stop, Trip, User } from '@/lib/types';
 
 import { californiaTrip } from './examples/california';
 import { croatiaTrip, justin } from './examples/croatia';
+import { withEstimates } from './examples/estimates';
 import { germanyTrip } from './examples/germany';
 
 export const CURRENT_USER_ID = 'u-me';
@@ -27,7 +28,7 @@ const stop = (s: Partial<Stop> & Pick<Stop, 'id' | 'title' | 'kind' | 'location'
   ...s,
 });
 
-export const seedTrips: Trip[] = [
+const baseTrips: Trip[] = [
   // Real trips shared by travelers (src/data/examples/).
   croatiaTrip,
   germanyTrip,
@@ -73,7 +74,7 @@ export const seedTrips: Trip[] = [
             location: { lat: 38.7139, lng: -9.1334 },
             startTime: '14:00',
             tags: ['history'],
-            booking: { status: 'to_book', ownerId: 'u-alex', priceCents: 1500 },
+            booking: { status: 'to_book', ownerId: 'u-alex', priceCents: 1500, currency: 'EUR' },
           }),
           stop({
             id: 's3',
@@ -103,6 +104,7 @@ export const seedTrips: Trip[] = [
               ownerId: 'u-alex',
               paidById: 'u-alex',
               priceCents: 2200,
+              currency: 'EUR',
               confirmationCode: 'MAAT-55',
             },
           }),
@@ -128,6 +130,7 @@ export const seedTrips: Trip[] = [
               url: 'https://www.viator.com/',
               paidById: 'u-sam',
               priceCents: 26700,
+              currency: 'EUR',
             },
           }),
           stop({
@@ -374,6 +377,9 @@ export const seedTrips: Trip[] = [
     expenses: [],
   },
 ];
+
+/** With TripFork's rough cost estimates on their stops (examples/estimates.ts). */
+export const seedTrips: Trip[] = baseTrips.map(withEstimates);
 
 export const seedForkCounts: Record<string, number> = {
   't-kyoto': 42,

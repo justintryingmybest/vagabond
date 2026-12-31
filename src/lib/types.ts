@@ -24,6 +24,8 @@ export type User = {
   id: string;
   name: string;
   handle: string;
+  /** A short public line about them, shown on their profile (at most 160 characters, plain text). */
+  bio?: string;
   interests: Interest[];
   lodging: LodgingPref;
   loyalty: LoyaltyProgram[];
@@ -96,6 +98,25 @@ export type Booking = {
   paidById?: string;
 };
 
+/**
+ * What something costs, as an estimate. Public on published trips, so it is
+ * never what someone actually paid (that stays in Booking.priceCents, private).
+ * Shared by stops (Stop.cost) and travel between stops (src/lib/travel.ts).
+ */
+export type CostEstimate = {
+  /** Low end, in minor units (cents). */
+  lowCents: number;
+  /** High end, when it's a range. Unset or equal to lowCents for one number. */
+  highCents?: number;
+  /** ISO 4217 code, e.g. "EUR". */
+  currency: string;
+  /** For each traveler, or for the whole group (a taxi, a rental flat). */
+  per: 'person' | 'group';
+};
+
+/** Who a trip suited, as the travelers say. Public on published trips. */
+export type TripAudience = 'solo' | 'couples' | 'friends' | 'families' | 'budget';
+
 /** Structured details of a flight the traveler typed in (see src/lib/flights.ts). */
 export type FlightInfo = {
   /** 3-letter airport codes. */
@@ -140,6 +161,9 @@ export type TripOrigin = {
   blurb?: string;
 };
 
+/** How a traveler gets from one stop to the next (src/lib/travel.ts). */
+export type TravelMode = 'walk' | 'transit' | 'taxi' | 'drive';
+
 export type Stop = {
   id: string;
   title: string;
@@ -173,6 +197,19 @@ export type Stop = {
   review?: StopReview;
   /** On a forked trip: the original traveler's rating and blurb. */
   originReview?: StopReview;
+  /** What this stop costs, roughly. Public, and copied when forking. */
+  cost?: CostEstimate;
+  /**
+   * What the travelers paid each, on a published trip whose author chose to
+   * share it (Trip.sharePaid). Set only by publicDoc() from the private
+   * booking price; never stored on the members' copy.
+   */
+  paid?: CostEstimate;
+  /**
+   * How the travelers get here from the stop before, when they picked it.
+   * Unset means TripFork's guess from distance (src/lib/travel.ts).
+   */
+  travelTo?: { mode: TravelMode };
   /** Added by TripFork when a fork was made longer, not picked by any traveler. Shown with a "Suggested" label. */
   suggested?: boolean;
 };
@@ -234,6 +271,8 @@ export type Trip = {
   visibility: TripVisibility;
   /** Set when the trip was published after completion. */
   publishedAt?: string;
+  /** When the trip last changed (ISO time). Kept off the public copy; drafts use it to sort. */
+  editedAt?: string;
   /** Short name in the public link, tripfork.app/t/<slug>. Set on publish. */
   slug?: string;
   /** The trip this one was forked from, for attribution and fork counts. */
@@ -245,6 +284,10 @@ export type Trip = {
   blurb?: string;
   /** On a forked trip: what it keeps from the original, credited. */
   origin?: TripOrigin;
+  /** Who the trip suited, picked by the travelers. Not copied when forking. */
+  suitedFor?: TripAudience[];
+  /** The author chose to show what each traveler paid on the public page. Off by default. */
+  sharePaid?: boolean;
   /** How the recap looks on the trip's public page. Only the author changes it. */
   recap?: RecapSettings;
   authorId: string;

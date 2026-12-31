@@ -7,7 +7,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
-import { travelerNote } from '@/components/trip-card';
+import { travelerNote, tripHref } from '@/components/trip-card';
 import { Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { FEATURED } from '@/data/featured';
@@ -18,7 +18,7 @@ import { photoSrc, tripPhotos } from '@/lib/photos';
 import { dateRange } from '@/lib/recap';
 import { reviewCounts } from '@/lib/review';
 import { slideshowPhotos } from '@/lib/slideshow';
-import { siteUrl } from '@/lib/supabase-config';
+import { photoUploadsBase, siteUrl } from '@/lib/supabase-config';
 import type { Interest, Trip } from '@/lib/types';
 
 /** Site photos load from this site on the web, and from tripfork.app in the iOS app. */
@@ -104,9 +104,9 @@ function useSlideshow(photos: string[], offset: number) {
 }
 
 function FeaturedCard({ trip, feature, offset }: { trip: Trip; feature: RankedFeature; offset: number }) {
-  const { userName } = useTrips();
+  const { userName, currentUserId } = useTrips();
   const photos = useMemo(
-    () => slideshowPhotos(photoSrc(feature.entry.cover, photoSite), tripPhotos(trip, photoSite).map((p) => p.src)),
+    () => slideshowPhotos(photoSrc(feature.entry.cover, photoSite), tripPhotos(trip, photoSite, photoUploadsBase).map((p) => p.src)),
     [feature.entry.cover, trip],
   );
   const { ref, src, index } = useSlideshow(photos, offset);
@@ -114,7 +114,7 @@ function FeaturedCard({ trip, feature, offset }: { trip: Trip; feature: RankedFe
   const note = travelerNote(trip, userName);
   const must = reviewCounts(trip).must;
   return (
-    <Link href={{ pathname: '/trip/[id]', params: { id: trip.id } }} asChild>
+    <Link href={tripHref(trip, currentUserId)} asChild>
       <Pressable
         accessibilityLabel={`${trip.title}. ${feature.reason}.`}
         style={({ pressed }) => ({

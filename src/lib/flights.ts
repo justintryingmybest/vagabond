@@ -8,24 +8,27 @@ import { AIRPORT_ROWS } from '../data/airports.ts';
 import { safeUrl } from './safe-url.ts';
 import type { Booking, LatLng, Stop, Trip } from './types.ts';
 
-export type Airport = { code: string; city: string; location: LatLng };
+export type Airport = { code: string; city: string; country?: string; location: LatLng };
 
 let airports: Map<string, Airport> | undefined;
 
-function allAirports(): Map<string, Airport> {
+function airportMap(): Map<string, Airport> {
   if (!airports) {
     airports = new Map();
     for (const line of AIRPORT_ROWS.split('\n')) {
-      const [c, lat, lng, city] = line.split('|');
-      if (c && city) airports.set(c, { code: c, city, location: { lat: Number(lat), lng: Number(lng) } });
+      const [c, lat, lng, city, country] = line.split('|');
+      if (c && city) airports.set(c, { code: c, city, ...(country ? { country } : {}), location: { lat: Number(lat), lng: Number(lng) } });
     }
   }
   return airports;
 }
 
+/** Every listed airport. */
+export const allAirports = (): Airport[] => [...airportMap().values()];
+
 /** Look up a 3-letter airport code. Returns undefined for codes we don't list. */
 export function findAirport(code: string): Airport | undefined {
-  return allAirports().get(normalizeCode(code));
+  return airportMap().get(normalizeCode(code));
 }
 
 const fold = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -37,7 +40,7 @@ const fold = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').
 export function searchAirports(text: string, limit = 4): Airport[] {
   const q = fold(text);
   if (q.length < 2) return [];
-  const all = [...allAirports().values()];
+  const all = allAirports();
   const exact = q.length === 3 ? all.filter((a) => a.code.toLowerCase() === q) : [];
   const starts = all.filter((a) => !exact.includes(a) && fold(a.city).startsWith(q));
   const contains = q.length >= 3 ? all.filter((a) => !exact.includes(a) && !starts.includes(a) && fold(a.city).includes(q)) : [];
@@ -48,7 +51,7 @@ export function searchAirports(text: string, limit = 4): Airport[] {
 export function nearestAirport(p: LatLng): Airport {
   let best: Airport | undefined;
   let bestKm = Infinity;
-  for (const a of allAirports().values()) {
+  for (const a of airportMap().values()) {
     const d = km(a.location, p);
     if (d < bestKm) {
       best = a;

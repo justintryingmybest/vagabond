@@ -5,6 +5,7 @@
  */
 import { anchorLabel, isLockedDay } from './anchor.ts';
 import { addDays } from './dates.ts';
+import { paidEach } from './prices.ts';
 import { carryToFork, cleanTripText } from './review.ts';
 import type { InsertedDay } from './extend.ts';
 import type { Booking, Day, LatLng, Stop, Trip, TripAnchor } from './types.ts';
@@ -127,6 +128,9 @@ export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = 
     forkedFromId: src.id,
     // The recap's photo picks are the author's own; a fork makes its own recap.
     recap: undefined,
+    // Who it suited and whether to show prices are the author's calls about their own trip.
+    suitedFor: undefined,
+    sharePaid: undefined,
     authorId: me,
     members: [{ userId: me, role: 'owner' }],
     votes: [],
@@ -170,10 +174,13 @@ export function forkTrip(src: Trip, id: string, me: string, opts: ForkOptions = 
     ...d,
     date: compact ? addDays(copy.startDate, i) : addDays(d.date, shift),
     // Photos are the author's memories, so they stay with the original.
-    stops: d.stops.filter((s) => !drop.has(s.id)).map(({ photos, ...s }) => {
+    stops: d.stops.filter((s) => !drop.has(s.id)).map(({ photos, paid, ...s }) => {
       void photos;
+      // What the original travelers paid becomes the copy's estimate.
+      const cost = s.cost ?? paid;
       return {
         ...s,
+        ...(cost ? { cost } : {}),
         ...(anchor && s.anchorId === anchor.id && opts.anchorTitle?.trim() && d.date === anchor.date
           ? { title: opts.anchorTitle.trim() }
           : {}),
@@ -246,7 +253,7 @@ export function uuid(): string {
 }
 
 /** Fields stored as table columns rather than inside the trip documents. */
-export type TripColumns = Pick<Trip, 'id' | 'authorId' | 'visibility' | 'publishedAt' | 'slug' | 'forkedFromId' | 'members'>;
+export type TripColumns = Pick<Trip, 'id' | 'authorId' | 'visibility' | 'publishedAt' | 'slug' | 'forkedFromId' | 'members' | 'editedAt'>;
 export type TripDoc = Omit<Trip, keyof TripColumns>;
 
 /** The exact details of a private fixed event's stop, kept for members. */
@@ -281,8 +288,8 @@ function publicAnchor(a: TripAnchor): TripAnchor {
 /** The shareable plan: no votes, expenses, skips, or booking details beyond status and link. A private event shows only its kind, date and rough area. */
 export function publicDoc(t: Trip): TripDoc {
   // Ratings and blurbs are public text: only clean ones go out.
-  const { id, authorId, visibility, publishedAt, slug, forkedFromId, members, ...doc } = cleanTripText(t);
-  void [id, authorId, visibility, publishedAt, slug, forkedFromId, members];
+  const { id, authorId, visibility, publishedAt, slug, forkedFromId, members, editedAt, ...doc } = cleanTripText(t);
+  void [id, authorId, visibility, publishedAt, slug, forkedFromId, members, editedAt];
   const hide = doc.anchor && anchorIsPrivate(doc.anchor) ? doc.anchor : undefined;
   return {
     ...doc,
@@ -295,6 +302,10 @@ export function publicDoc(t: Trip): TripDoc {
       // Where the travelers live stays private.
       stops: d.stops.filter((s) => !s.homeTravel).map((s) => {
         const out: Trip['days'][number]['stops'][number] = { ...s, skippedBy: [], booking: publicBooking(s.booking) };
+        // What each traveler paid goes out only when the author chose to share it.
+        delete out.paid;
+        const paid = doc.sharePaid ? paidEach(t, s) : undefined;
+        if (paid) out.paid = paid;
         if (hide && s.anchorId === hide.id) {
           delete out.notes;
           out.title = anchorLabel(hide.kind);
@@ -347,6 +358,8 @@ export type TripRow = {
   forked_from_id: string | null;
   doc: TripDoc;
   version: number;
+  /** When the row last changed. */
+  updated_at?: string | null;
   trip_members?: { user_id: string; role: Trip['members'][number]['role'] }[];
   /** Present only for members (row-level security hides it from everyone else). */
   trip_private?: { doc: Partial<PrivateDoc> } | { doc: Partial<PrivateDoc> }[] | null;
@@ -363,7 +376,11 @@ function withHomeStops(dayId: string, stops: Stop[], home: PrivateDoc['homeStops
 
 /** A trip from a database row. Loaded ratings and blurbs are untrusted too, so they're cleaned. */
 export function fromRow(r: TripRow): Trip {
-  return cleanTripText(rowToTrip(r));
+  const t = cleanTripText(rowToTrip(r));
+  // The row's own time, never one written into the document.
+  delete t.editedAt;
+  if (r.updated_at) t.editedAt = r.updated_at;
+  return t;
 }
 
 function rowToTrip(r: TripRow): Trip {

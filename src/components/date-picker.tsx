@@ -99,10 +99,13 @@ export function DateField({
   value,
   onChange,
   label = 'Date',
+  allowPast = false,
 }: {
   value: string;
   onChange: (date: string) => void;
   label?: string;
+  /** Let past days be picked, e.g. for a trip that already happened. */
+  allowPast?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -116,7 +119,7 @@ export function DateField({
             onChange(d);
             setOpen(false);
           }}
-          isDisabled={(d) => d < todayIso()}
+          isDisabled={(d) => !allowPast && d < todayIso()}
         />
       ) : null}
     </View>
