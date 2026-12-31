@@ -13,6 +13,7 @@ import { Blurb, TravelerReview } from '@/components/review-ui';
 import { TravelerRow } from '@/components/social-ui';
 import { TripCover } from '@/components/trip-card';
 import { TravelLine } from '@/components/travel-ui';
+import { TripQuestions } from '@/components/trip-questions';
 import { TripRecap } from '@/components/trip-recap';
 import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
@@ -139,6 +140,7 @@ export default function PublicTripScreen() {
           </Card>
         </View>
       ))}
+      <TripQuestions tripId={trip.id} travelerName={author.name} />
       {!isOwner && !isMember ? <ReportTrip tripId={trip.id} /> : null}
     </Screen>
   );

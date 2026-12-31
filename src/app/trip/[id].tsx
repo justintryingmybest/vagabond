@@ -11,6 +11,7 @@ import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { CostEditor, DayCostText, StopCostText, TripFitCard } from '@/components/price-ui';
 import { ReportTrip } from '@/components/report-trip';
+import { TripQuestions } from '@/components/trip-questions';
 import { Blurb, BlurbEditor, ReviewEditor, TravelerReview, type PhotoMode } from '@/components/review-ui';
 import { TripCover } from '@/components/trip-card';
 import { TravelLine, DayTravelSummary } from '@/components/travel-ui';
@@ -193,6 +194,9 @@ export default function TripScreen() {
 
       {trip.votes.length > 0 ? <Votes trip={trip} interactive={isMember} /> : null}
       {isMember && trip.members.length > 1 ? <Costs trip={trip} /> : null}
+      {trip.publishedAt && trip.visibility === 'public' ? (
+        <TripQuestions tripId={trip.id} travelerName={store.userName(trip.authorId)} />
+      ) : null}
       {trip.visibility === 'public' && !isMember ? <ReportTrip tripId={trip.id} /> : null}
 
       {/* Publishing is the last step, once the trip is done, so it sits at the end. */}
