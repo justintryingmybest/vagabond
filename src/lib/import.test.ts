@@ -140,6 +140,8 @@ test('lays the text out on dates and places', () => {
   assert.equal(trip.days[3].stops[0].flight?.to, 'EWR');
   assert.match(trip.days[3].stops[0].title, /^Flight Split \(SPU\) to .+ \(EWR\)$/);
   assert.equal(trip.days[3].stops[0].notes, 'Flight UA123.');
+  // The flight home is pinned at Split's airport, not Newark.
+  assert.ok(Math.abs(trip.days[3].stops[0].location.lat - 43.539) < 0.01);
   // Stops without a place of their own don't stack on one pin.
   const spots = trip.days[0].stops.map((s) => `${s.location.lat},${s.location.lng}`);
   assert.equal(new Set(spots).size, spots.length);

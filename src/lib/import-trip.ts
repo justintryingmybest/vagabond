@@ -166,6 +166,15 @@ export function draftFromText(parsed: ParsedItinerary, opts: { today: string; st
   for (const d of days) if (!d.spot && firstSpot) d.spot = firstSpot;
 
   const main = [...cityCount.values()].sort((a, b) => b.n - a.n)[0]?.a;
+  // A flight's pin goes at its airport on the trip's side (where you leave from on the way home), not the far end.
+  const here = main?.location ?? firstSpot;
+  if (here)
+    for (const d of days)
+      for (const s of d.stops) {
+        if (!s.flight) continue;
+        const ends = [findAirport(s.flight.from), findAirport(s.flight.to)].filter((a): a is Airport => !!a);
+        if (ends.length) s.spot = ends.reduce((a, b) => (airportKm(a.location, here) <= airportKm(b.location, here) ? a : b)).location;
+      }
   return {
     title: parsed.title ?? (main ? `${main.city} trip` : 'My trip'),
     destination: main?.city ?? '',
@@ -265,7 +274,11 @@ export function addPhotos(draft: TripDraft, photos: ImportPhoto[], opts: { usePl
 
   if (undated.length) {
     if (!days.length) days.push({ key: key('d'), date: opts.today, stops: [] });
-    days[days.length - 1].stops.push({ key: key('s'), title: 'More photos', kind: 'place', photoIds: undated.map((p) => p.id), keep: true });
+    // Before a flight that ends the trip, so it isn't placed after the flight home.
+    const stops = days[days.length - 1].stops;
+    let at = stops.length;
+    while (at > 0 && stops[at - 1].kind === 'flight') at--;
+    stops.splice(at, 0, { key: key('s'), title: 'More photos', kind: 'place', photoIds: undated.map((p) => p.id), keep: true });
   }
 
   let { title, destination, country, center } = draft;
