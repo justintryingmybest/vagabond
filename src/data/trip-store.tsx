@@ -31,11 +31,25 @@ import { pieceForkOptions, pieceTitle, setForkNote, takeInto, type PiecePick, ty
 import { setSharePaid, setStopCost, setStopDuration, setSuitedFor } from '@/lib/prices';
 import { setDayBlurb, setReview, setTripBlurb } from '@/lib/review';
 import { cleanBio } from '@/lib/social';
+import {
+  addSuggestion,
+  cleanAnswers,
+  closeVote,
+  groupView,
+  setTripDates,
+  splitUp,
+  startVote,
+  type GroupPlan,
+  type PlanAnswers,
+  type SuggestedStop,
+  type Suggestion,
+} from '@/lib/group';
 import { setTravelMode } from '@/lib/travel';
 import type { Booking, CostEstimate, RecapSettings, Stop, StopOutcome, StopReview, TravelMode, Trip, TripAudience, User } from '@/lib/types';
 
 import { useAuth } from './auth';
-import { CURRENT_USER_ID, seedForkCounts, seedRecentForks, seedTrips, users as seedUsers } from './seed';
+import { fetchGroupPlan, fetchInvitePreview, rpc, type InvitePreview } from './group-api';
+import { CURRENT_USER_ID, seedForkCounts, seedGroups, seedRecentForks, seedTrips, users as seedUsers, type DemoGroup } from './seed';
 
 type TripStore = {
   /** Trips are saved to the cloud for a signed-in user. */
@@ -116,7 +130,82 @@ type TripStore = {
   reportTrip: (tripId: string, reason: string) => Promise<void>;
   /** Join a trip from an invite code. Returns the trip id. */
   joinTrip: (code: string) => Promise<string>;
+
+  // Planning together (src/lib/group.ts) ---------------------------------------
+  /** Goes up whenever friends' changes arrive, so screens can fetch group plans again. */
+  rev: number;
+  /** What the group sees: everyone's dates and interests, the shared budget, suggestions. */
+  groupPlan: (tripId: string) => Promise<GroupPlan>;
+  /** Save the current user's own answers. */
+  saveAnswers: (tripId: string, answers: PlanAnswers) => Promise<void>;
+  /** Organizer only: a friend can edit the plan, or only suggest. */
+  setMemberRole: (tripId: string, userId: string, role: 'editor' | 'viewer') => Promise<void>;
+  suggestStop: (tripId: string, dayId: string, stop: SuggestedStop, insteadOf?: string) => Promise<void>;
+  voteSuggestion: (tripId: string, suggestionId: string, vote: 'up' | 'down' | 'none') => Promise<void>;
+  /** Put a suggestion in the plan, split up around it, or dismiss it. */
+  resolveSuggestion: (tripId: string, s: Suggestion, how: 'add' | 'split' | 'dismiss') => Promise<void>;
+  /** Give the trip new dates. Throws when they don't fit the plan. */
+  setTripDates: (tripId: string, start: string, end: string) => void;
+  /** Start a quick vote. Throws without a question and two options. */
+  startVote: (tripId: string, question: string, options: string[], dayId?: string) => void;
+  closeVote: (tripId: string, voteId: string) => void;
+  /** Organizer: lock the plan, or open it again. */
+  lockPlan: (tripId: string, on: boolean) => void;
+  /** Fill a group trip with a suggested itinerary. */
+  planInto: (tripId: string, plan: PlanInto) => void;
+  /** What an invite link shows before joining. Null when the link doesn't work. */
+  invitePreview: (code: string) => Promise<InvitePreview | null>;
 };
+
+export type PlanInto = Pick<Trip, 'destination' | 'country' | 'startDate' | 'endDate' | 'days'> & Pick<Partial<Trip>, 'anchor' | 'forkedFromId'>;
+
+/** The invite code the demo uses to show what a friend sees. */
+export const DEMO_INVITE = 'demo';
+
+/** Edits that work the same in both stores. */
+function sharedGroupOps(
+  edit: (tripId: string, fn: (t: Trip) => Trip) => void,
+  get: (tripId: string) => Trip | undefined,
+  me: string,
+): Pick<TripStore, 'setTripDates' | 'startVote' | 'closeVote' | 'lockPlan' | 'planInto'> {
+  return {
+    setTripDates: (tripId, start, end) => {
+      const t = get(tripId);
+      if (!t) return;
+      const idBase = `d-${ops.uuid().slice(0, 8)}`;
+      setTripDates(t, start, end, idBase); // throws now if they don't fit
+      edit(tripId, (x) => setTripDates(x, start, end, idBase));
+    },
+    startVote: (tripId, question, options, dayId) => {
+      const t = get(tripId);
+      if (!t) return;
+      const vote = { id: `v-${ops.uuid().slice(0, 8)}`, question, options, dayId, by: me };
+      startVote(t, vote);
+      edit(tripId, (x) => startVote(x, vote));
+    },
+    closeVote: (tripId, voteId) => edit(tripId, (t) => closeVote(t, voteId)),
+    lockPlan: (tripId, on) => {
+      const at = new Date().toISOString();
+      edit(tripId, (t) => {
+        const out = { ...t, lockedAt: on ? at : undefined };
+        if (!on) delete out.lockedAt;
+        return out;
+      });
+    },
+    planInto: (tripId, plan) =>
+      edit(tripId, (t) => {
+        const out: Trip = { ...t, ...plan };
+        delete out.roughMonth;
+        return out;
+      }),
+  };
+}
+
+/** The edit a suggestion makes to the plan. Ids are made once, so a re-applied save matches. */
+function suggestionEdit(s: Suggestion, how: 'add' | 'split') {
+  const id = `s-${ops.uuid().slice(0, 13)}`;
+  return (t: Trip) => (how === 'add' ? addSuggestion(t, s, id) : splitUp(t, s, id));
+}
 
 /** Where taken pieces go: a new trip, or one of yours. */
 export type TakeInto = { newTrip: { title?: string; startDate?: string } } | { tripId: string; target: PieceTarget };
@@ -204,7 +293,13 @@ function DemoStore({ children }: { children: ReactNode }) {
   const [forkCounts, setForkCounts] = useState(seedForkCounts);
   const [recentForks, setRecentForks] = useState(seedRecentForks);
   const [users, setUsers] = useState<User[]>(seedUsers);
+  const [groups, setGroups] = useState<Record<string, DemoGroup>>(seedGroups);
+  const [rev, setRev] = useState(0);
   const me = CURRENT_USER_ID;
+  const editGroup = useCallback((tripId: string, fn: (g: DemoGroup) => DemoGroup) => {
+    setGroups((all) => ({ ...all, [tripId]: fn(all[tripId] ?? { answers: {}, suggestions: [] }) }));
+    setRev((r) => r + 1);
+  }, []);
 
   const editTrip = useCallback((tripId: string, fn: (t: Trip) => Trip) => {
     setTrips((all) => all.map((t) => (t.id === tripId ? { ...fn(t), editedAt: now() } : t)));
@@ -270,10 +365,68 @@ function DemoStore({ children }: { children: ReactNode }) {
         throw new Error('Sign in to join a friend’s trip.');
       },
       takePieces: (src, authorName, pick, into) => takePiecesVia(v, editTrip, src, authorName, pick, into),
+      rev,
+      groupPlan: async (tripId) => {
+        const t = trips.find((x) => x.id === tripId);
+        const g = groups[tripId] ?? { answers: {}, suggestions: [] };
+        return groupView(t?.members.map((m) => m.userId) ?? [me], g.answers, me, g.suggestions);
+      },
+      saveAnswers: async (tripId, answers) =>
+        editGroup(tripId, (g) => ({ ...g, answers: { ...g.answers, [me]: cleanAnswers(answers) } })),
+      setMemberRole: async (tripId, userId, role) =>
+        editTrip(tripId, (t) => ({
+          ...t,
+          members: t.members.map((m) => (m.userId === userId && m.role !== 'owner' ? { ...m, role } : m)),
+        })),
+      suggestStop: async (tripId, dayId, stop, insteadOf) =>
+        editGroup(tripId, (g) => ({
+          ...g,
+          suggestions: [
+            ...g.suggestions,
+            { id: ops.uuid(), byId: me, dayId, stop, ...(insteadOf ? { insteadOf } : {}), up: [me], down: [], status: 'open', createdAt: now() },
+          ],
+        })),
+      voteSuggestion: async (tripId, id, vote) =>
+        editGroup(tripId, (g) => ({
+          ...g,
+          suggestions: g.suggestions.map((x) =>
+            x.id !== id
+              ? x
+              : {
+                  ...x,
+                  up: [...x.up.filter((u) => u !== me), ...(vote === 'up' ? [me] : [])],
+                  down: [...x.down.filter((u) => u !== me), ...(vote === 'down' ? [me] : [])],
+                },
+          ),
+        })),
+      resolveSuggestion: async (tripId, sg, how) => {
+        if (how !== 'dismiss') editTrip(tripId, suggestionEdit(sg, how));
+        editGroup(tripId, (g) => ({
+          ...g,
+          suggestions: g.suggestions.map((x) => (x.id === sg.id ? { ...x, status: how === 'dismiss' ? 'dismissed' : 'added' } : x)),
+        }));
+      },
+      setTripDates: (...a) => sharedGroupOps(editTrip, (id) => trips.find((t) => t.id === id), me).setTripDates(...a),
+      startVote: (...a) => sharedGroupOps(editTrip, (id) => trips.find((t) => t.id === id), me).startVote(...a),
+      closeVote: (...a) => sharedGroupOps(editTrip, (id) => trips.find((t) => t.id === id), me).closeVote(...a),
+      lockPlan: (...a) => sharedGroupOps(editTrip, (id) => trips.find((t) => t.id === id), me).lockPlan(...a),
+      planInto: (...a) => sharedGroupOps(editTrip, (id) => trips.find((t) => t.id === id), me).planInto(...a),
+      invitePreview: async (code) => {
+        const t = code === DEMO_INVITE ? trips.find((x) => x.id === 't-lisbon') : undefined;
+        if (!t) return null;
+        return {
+          title: t.title,
+          destination: t.destination,
+          coverEmoji: t.coverEmoji,
+          startDate: t.startDate,
+          organizer: 'Justin',
+          people: t.members.map((m) => (m.userId === me ? 'Justin' : (seedName(m.userId) ?? 'Someone'))),
+        };
+      },
     };
       return v;
     },
-    [trips, own, forkCounts, recentForks, users, me, editTrip],
+    [trips, own, forkCounts, recentForks, users, me, editTrip, groups, rev, editGroup],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -311,6 +464,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
   const [loading, setLoading] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [rev, setRev] = useState(0);
   // Last saved copy of each trip and its version, which edits are applied to.
   const server = useRef(new Map<string, { trip: Trip; version: number }>());
   // Saves run one at a time per trip.
@@ -363,6 +517,7 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
     }
     setSyncError(null);
     setLoading(false);
+    setRev((r) => r + 1);
   }, [db, userId]);
 
   // Load, then reload whenever a trip we can see changes.
@@ -560,7 +715,15 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
       setSuitedFor: (tripId, list) => editTrip(tripId, (t) => setSuitedFor(t, list)),
       setStopDuration: (tripId, stopId, minutes) => editTrip(tripId, (t) => setStopDuration(t, stopId, minutes)),
       setSharePaid: (tripId, on) => editTrip(tripId, (t) => setSharePaid(t, on, userId)),
-      castVote: (tripId, voteId, optionId) => editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, userId)),
+      castVote: (tripId, voteId, optionId) => {
+        const role = trips.find((t) => t.id === tripId)?.members.find((m) => m.userId === userId)?.role;
+        if (role !== 'viewer') return editTrip(tripId, (t) => ops.castVote(t, voteId, optionId, userId));
+        // People who can only suggest vote through the database, since they can't save the plan.
+        setTrips((all) => all.map((t) => (t.id === tripId ? ops.castVote(t, voteId, optionId, userId) : t)));
+        enqueue(tripId, async () => {
+          await rpc(db, 'cast_trip_vote', { trip: tripId, vote_id: voteId, option_id: optionId });
+        });
+      },
       publish: (tripId) => editTrip(tripId, published),
       unpublish: (tripId) => editTrip(tripId, unpublished),
       setRecap: (tripId, recap) => editTrip(tripId, (t) => ({ ...t, recap })),
@@ -600,10 +763,48 @@ function CloudStore({ userId, email, children }: { userId: string; email?: strin
         return data as string;
       },
       takePieces: (src, authorName, pick, into) => takePiecesVia(v, editTrip, src, authorName, pick, into),
+      rev,
+      groupPlan: async (tripId) => {
+        if (featured.some((f) => f.id === tripId)) return groupView([], {}, userId);
+        await queue.current.get(tripId); // a brand-new trip may still be saving
+        return fetchGroupPlan(db, tripId);
+      },
+      saveAnswers: async (tripId, answers) => {
+        await queue.current.get(tripId);
+        await rpc(db, 'save_plan_answers', { trip: tripId, answers: cleanAnswers(answers) });
+        setRev((r) => r + 1);
+      },
+      setMemberRole: async (tripId, member, role) => {
+        await rpc(db, 'set_member_role', { trip: tripId, member, role });
+        setTrips((all) =>
+          all.map((t) =>
+            t.id !== tripId ? t : { ...t, members: t.members.map((m) => (m.userId === member && m.role !== 'owner' ? { ...m, role } : m)) },
+          ),
+        );
+      },
+      suggestStop: async (tripId, dayId, stop, insteadOf) => {
+        await rpc(db, 'suggest_stop', { trip: tripId, day: dayId, stop, instead_of: insteadOf ?? null });
+        setRev((r) => r + 1);
+      },
+      voteSuggestion: async (_tripId, id, vote) => {
+        await rpc(db, 'vote_suggestion', { suggestion: id, vote });
+        setRev((r) => r + 1);
+      },
+      resolveSuggestion: async (tripId, sg, how) => {
+        if (how !== 'dismiss') editTrip(tripId, suggestionEdit(sg, how));
+        await rpc(db, 'close_suggestion', { suggestion: sg.id, status: how === 'dismiss' ? 'dismissed' : 'added' });
+        setRev((r) => r + 1);
+      },
+      setTripDates: (...a) => sharedGroupOps(editTrip, (id) => trips.find((t) => t.id === id), userId).setTripDates(...a),
+      startVote: (...a) => sharedGroupOps(editTrip, (id) => trips.find((t) => t.id === id), userId).startVote(...a),
+      closeVote: (...a) => sharedGroupOps(editTrip, (id) => trips.find((t) => t.id === id), userId).closeVote(...a),
+      lockPlan: (...a) => sharedGroupOps(editTrip, (id) => trips.find((t) => t.id === id), userId).lockPlan(...a),
+      planInto: (...a) => sharedGroupOps(editTrip, (id) => trips.find((t) => t.id === id), userId).planInto(...a),
+      invitePreview: (code) => fetchInvitePreview(db, code),
     };
       return v;
     },
-    [loading, syncError, notice, userId, me, profiles, enqueue, db, allTrips, stats, editTrip, insertTrip, load],
+    [loading, syncError, notice, userId, me, profiles, enqueue, db, allTrips, stats, editTrip, insertTrip, load, rev, trips],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

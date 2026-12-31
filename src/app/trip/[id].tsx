@@ -11,6 +11,8 @@ import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { CostEditor, DayCostText, StopMeta, TripFitCard } from '@/components/price-ui';
 import { ReportTrip } from '@/components/report-trip';
+import { SharedDraftHeader, SharedDraftProvider, StopGroupBits, StopSplit, SuggestionsSection, tripPowers } from '@/components/shared-draft';
+import { Avatar } from '@/components/group-ui';
 import { TripQuestions } from '@/components/trip-questions';
 import { Blurb, BlurbEditor, ReviewEditor, TravelerReview, type PhotoMode } from '@/components/review-ui';
 import { ForkNoteCard, ForkTree, MixedFromLine, PieceCreditLine, TakeLink } from '@/components/pieces-ui';
@@ -71,7 +73,6 @@ function TripPage({ trip, note }: { trip: Trip; note?: string }) {
   const auth = useAuth();
   const needAccount = useAccountGate();
   const [shareStatus, setShareStatus] = useState<string | null>(null);
-  const [inviteShown, setInviteShown] = useState(false);
   const nav = useTripMapNav(trip);
   const isMember = trip.members.some((m) => m.userId === store.currentUserId);
   const isOwner = trip.authorId === store.currentUserId;
@@ -87,6 +88,7 @@ function TripPage({ trip, note }: { trip: Trip; note?: string }) {
   };
 
   return (
+    <SharedDraftProvider trip={trip}>
     <Screen
       inTabs={false}
       visitorBanner
@@ -137,23 +139,11 @@ function TripPage({ trip, note }: { trip: Trip; note?: string }) {
             onPress={() => router.push({ pathname: '/take/[id]', params: { id: trip.slug ?? trip.id } })}
           />
         ) : null}
-        {(store.cloud || auth.cloudAvailable) && canEdit ? (
+        {isMember && !trip.publishedAt ? (
           <Button
             variant="secondary"
-            label="Invite friends"
-            onPress={async () => {
-              if (needAccount('invite')) return;
-              try {
-                const link = await store.inviteLink(trip.id);
-                if (link) {
-                  const status = await shareLink(link, `Plan ${trip.title} with me on TripFork`);
-                  setShareStatus(`${status ?? 'Invite link shared'}. Anyone with the link can join and edit this trip for 14 days.`);
-                  setInviteShown(true);
-                }
-              } catch (e) {
-                setShareStatus(`Couldn’t make an invite link: ${(e as Error).message}`);
-              }
-            }}
+            label={trip.members.length > 1 ? 'Plan together' : 'Invite friends'}
+            onPress={() => router.push({ pathname: '/group/[id]', params: { id: trip.id } })}
           />
         ) : null}
         {trip.publishedAt && isOwner && !recap ? (
@@ -177,32 +167,19 @@ function TripPage({ trip, note }: { trip: Trip; note?: string }) {
           {shareStatus}
         </ThemedText>
       ) : null}
-      {inviteShown && isOwner ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={async () => {
-            try {
-              const link = await store.resetInvite(trip.id);
-              if (link) setShareStatus(`Old invite links no longer work. ${(await shareLink(link, `Plan ${trip.title} with me on TripFork`)) ?? 'New link shared'}.`);
-            } catch (e) {
-              setShareStatus(`Couldn’t reset the link: ${(e as Error).message}`);
-            }
-          }}>
-          <ThemedText type="small" themeColor="tint" style={styles.gapTop}>
-            Sent it to the wrong person? Reset invite link
-          </ThemedText>
-        </Pressable>
-      ) : null}
-
       <SectionTitle>Travelers</SectionTitle>
       <View style={styles.pills}>
-        {trip.members.map((m) => (
-          <Pill
-            key={m.userId}
-            label={`${store.userName(m.userId)}${m.role === 'owner' ? ' · owner' : ''}`}
-          />
+        {trip.members.map((m, i) => (
+          <View key={m.userId} style={styles.traveler}>
+            <Avatar name={store.userName(m.userId)} index={i} size={24} />
+            <ThemedText type="small">
+              {store.userName(m.userId)}
+              {m.role === 'owner' ? ' · organizer' : m.role === 'viewer' && isMember ? ' · suggests' : ''}
+            </ThemedText>
+          </View>
         ))}
       </View>
+      <SharedDraftHeader trip={trip} />
 
       <TripNotes trip={trip} canEdit={canEdit} />
       {canEdit && trip.forkedFromId ? (
@@ -220,6 +197,7 @@ function TripPage({ trip, note }: { trip: Trip; note?: string }) {
 
       <Itinerary trip={trip} interactive={isMember} canRate={canEdit} nav={nav} />
 
+      <SuggestionsSection trip={trip} />
       {trip.votes.length > 0 ? <Votes trip={trip} interactive={isMember} /> : null}
       {isMember && trip.members.length > 1 ? <Costs trip={trip} /> : null}
       <ForkTree trip={trip} forks={store.forkCounts[trip.id] ?? 0} authorName={store.userName(trip.authorId)} />
@@ -237,6 +215,7 @@ function TripPage({ trip, note }: { trip: Trip; note?: string }) {
       ) : null}
       {isOwner && trip.publishedAt && !sample ? <BackToDrafts onConfirm={() => store.unpublish(trip.id)} /> : null}
     </Screen>
+    </SharedDraftProvider>
   );
 }
 
@@ -294,7 +273,7 @@ function Itinerary({
                 {t.reason}
                 {weatherNote(weather?.find((w) => w.date === trip.days.find((d) => d.id === t.dayId)?.date)?.source)}
               </ThemedText>
-              {t.kind === 'swap' && interactive ? (
+              {t.kind === 'swap' && interactive && tripPowers(trip, me).canChangePlan ? (
                 <TextAction
                   label="Swap these days"
                   onPress={() => store.swapDays(trip.id, t.dayId, t.withDayId)}
@@ -337,6 +316,7 @@ function Itinerary({
                     style={[styles.flashFrame, nav.flash === s.id && { borderColor: theme.tint }]}>
                     <StopRow trip={trip} stop={s} leg={leg} index={n + 1} interactive={interactive} canRate={canRate} dayCredited={s.from?.tripId === day.from?.tripId} />
                   </View>
+                  {interactive ? <StopSplit stop={s} /> : null}
                 </View>
               );
             })}
@@ -431,6 +411,7 @@ function StopRow({
         </View>
       </View>
 
+      {interactive ? <StopGroupBits stop={stop} /> : null}
       {stop.notes ? <ThemedText type="small">{stop.notes}</ThemedText> : null}
 
       {pricing ? (
@@ -487,7 +468,8 @@ function StopRow({
         ) : null}
       </View>
 
-      {interactive ? (
+      {/* People who can only suggest can't change the saved plan, so these are for editors. */}
+      {interactive && tripPowers(trip, me).canEdit ? (
         <View style={styles.rowActions}>
           {bookUrl && b.status !== 'booked' ? (
             <TextAction label={`Book on ${linkHost(bookUrl)}`} onPress={() => WebBrowser.openBrowserAsync(bookUrl)} />
@@ -684,6 +666,7 @@ const styles = StyleSheet.create({
   flashFrame: { borderWidth: 2, borderColor: 'transparent', borderRadius: Radius.lg + 2, margin: -2 },
   dim: { opacity: 0.55 },
   dayNotes: { marginBottom: Spacing.two },
+  traveler: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   stopHead: { flexDirection: 'row', gap: 12, alignItems: 'center' },
   index: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1 },

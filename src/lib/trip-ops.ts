@@ -141,6 +141,9 @@ export function forkTrip(planned: Trip, id: string, me: string, opts: ForkOption
     sharePaid: undefined,
     // Their note to the trip they forked is theirs to send, not the copy's.
     forkNote: undefined,
+    // The group's planning state belongs to their trip.
+    lockedAt: undefined,
+    roughMonth: undefined,
     authorId: me,
     members: [{ userId: me, role: 'owner' }],
     votes: [],
@@ -279,6 +282,8 @@ export type PrivateDoc = {
   anchor?: TripAnchor;
   /** Flights to and from home, with where they sit, since the public plan leaves them out. */
   homeStops?: { dayId: string; at: number; stop: Stop }[];
+  /** When the organizer locked the plan. */
+  lockedAt?: string;
 };
 
 /** Is the trip's fixed event hidden from people outside the trip? Private unless the author says otherwise. */
@@ -301,6 +306,8 @@ export function publicDoc(t: Trip): TripDoc {
   // Ratings and blurbs are public text: only clean ones go out.
   const { id, authorId, visibility, publishedAt, slug, forkedFromId, members, editedAt, ...doc } = cleanTripText(cleanOutcomes(t));
   void [id, authorId, visibility, publishedAt, slug, forkedFromId, members, editedAt];
+  // Whether the plan is locked is the group's business, kept in the private half.
+  delete doc.lockedAt;
   const hide = doc.anchor && anchorIsPrivate(doc.anchor) ? doc.anchor : undefined;
   return {
     ...doc,
@@ -357,6 +364,7 @@ export function privateDoc(t: Trip): PrivateDoc {
     stops,
     ...(hide ? { anchor: hide } : {}),
     ...(homeStops.length ? { homeStops } : {}),
+    ...(t.lockedAt ? { lockedAt: t.lockedAt } : {}),
   };
 }
 
@@ -424,6 +432,7 @@ function rowToTrip(r: TripRow): Trip {
     })),
     votes: priv.votes ?? [],
     expenses: priv.expenses ?? [],
+    ...(typeof priv.lockedAt === 'string' ? { lockedAt: priv.lockedAt } : {}),
     id: r.id,
     authorId: r.author_id,
     visibility: r.visibility,

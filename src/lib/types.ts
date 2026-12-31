@@ -346,6 +346,16 @@ export type Trip = {
   sharePaid?: boolean;
   /** How the recap looks on the trip's public page. Only the author changes it. */
   recap?: RecapSettings;
+  /**
+   * A group trip whose dates aren't picked yet: the month it's roughly in
+   * ("2027-04"). Cleared once the group picks days.
+   */
+  roughMonth?: string;
+  /**
+   * When the organizer locked the plan: friends can still skip stops, book
+   * and split costs, but stops change only through the organizer. Members only.
+   */
+  lockedAt?: string;
   authorId: string;
   members: TripMember[];
   days: Day[];

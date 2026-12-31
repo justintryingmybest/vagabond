@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
@@ -14,6 +14,8 @@ import { Button, Card, Pill, SectionTitle } from '@/components/ui';
 import { tripHref } from '@/components/trip-card';
 import { Spacing } from '@/constants/theme';
 import { useTrips } from '@/data/trip-store';
+import { useGroupPlan } from '@/data/use-group';
+import { blendedInterests } from '@/lib/group';
 import { useTheme } from '@/hooks/use-theme';
 import { FEATURED } from '@/data/featured';
 import { SAMPLE_CITIES } from '@/integrations/sample/build';
@@ -23,7 +25,7 @@ import { type Budget, BUDGET_NAME, budgetRange, budgetSign, loadBudget, saveBudg
 import { daysBetween, MAX_TRIP_DAYS } from '@/lib/calendar';
 import { addDays, isIsoDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/costs';
-import { type Airport, airportKm, nearestAirport, searchAirports } from '@/lib/flights';
+import { type Airport, airportKm, findAirport, nearestAirport, searchAirports } from '@/lib/flights';
 import { type Area, centroid, inAnyArea } from '@/lib/geo';
 import { homeTravelSummary } from '@/lib/home-travel';
 import { fitDays, legDaysLabel, legOfDay, legRanges, moveItem, splitDays } from '@/lib/legs';
@@ -144,6 +146,26 @@ export default function PlanScreen() {
   const results = useMemo(() => searchDestinations(query, startPins, searchAirports(query, 10)), [query, startPins]);
   const [picked, setPicked] = useState<Destination | null>(null);
   const [focus, setFocus] = useState<{ key: string; points: LatLng[] } | undefined>(undefined);
+  // Planning a group trip: start from what everyone asked for.
+  const { group: groupId } = useLocalSearchParams<{ group?: string }>();
+  const groupTrip = groupId ? store.getTrip(groupId) : undefined;
+  const groupOn = !!groupTrip && groupTrip.members.some((m) => m.userId === store.currentUserId);
+  const { plan: groupAnswers, loaded: groupLoaded } = useGroupPlan(groupTrip, groupOn);
+  const [prefilled, setPrefilled] = useState<string | null>(null);
+  if (groupOn && groupLoaded && prefilled !== groupTrip.id) {
+    setPrefilled(groupTrip.id);
+    const blended = blendedInterests(groupAnswers.people);
+    if (blended.length) setInterests(blended);
+    if (groupAnswers.budget) setBudget(groupAnswers.budget);
+    if (!groupTrip.roughMonth && groupTrip.days.length) {
+      setStartDate(groupTrip.startDate);
+      setDayCount(groupTrip.days.length);
+    }
+    const home = groupAnswers.mine?.home ? findAirport(groupAnswers.mine.home) : undefined;
+    if (home) setLeaveFrom(home);
+    setProposals(null);
+  }
+
   function goTo(d: Destination | null) {
     setWelcomeBack(false);
     setPicked(d);
@@ -386,6 +408,20 @@ export default function PlanScreen() {
   function create(p: Proposal) {
     const anchorStop = p.days.flatMap((d) => d.stops).find((s) => s.anchorId);
     const anchor = anchorStop ? readAnchor() : undefined;
+    const days = p.legs ? p.days.map((d, i) => ({ ...d, title: d.title ?? legName(p, i) })) : p.days;
+    if (groupOn) {
+      // The group's trip gets the plan; everyone on it sees it at once.
+      store.planInto(groupTrip.id, {
+        ...(anchor && typeof anchor !== 'string' ? { anchor: { ...anchor, id: anchorStop!.anchorId! } } : {}),
+        destination: p.destination,
+        country: p.country,
+        startDate: p.days[0].date,
+        endDate: p.days[p.days.length - 1].date,
+        days,
+      });
+      router.push({ pathname: '/trip/[id]', params: { id: groupTrip.id } });
+      return;
+    }
     const id = store.addTrip({
       ...(anchor && typeof anchor !== 'string' ? { anchor: { ...anchor, id: anchorStop!.anchorId! } } : {}),
       title: p.source === 'forked' ? `${p.title} (my version)` : p.title,
@@ -396,7 +432,7 @@ export default function PlanScreen() {
       endDate: p.days[p.days.length - 1].date,
       visibility: 'private',
       forkedFromId: p.basedOnTripId,
-      days: p.legs ? p.days.map((d, i) => ({ ...d, title: d.title ?? legName(p, i) })) : p.days,
+      days,
       votes: [],
       expenses: [],
     });
@@ -405,6 +441,31 @@ export default function PlanScreen() {
 
   return (
     <Screen title="Plan" subtitle="Find where you want to go, draw the parts to see, then pick dates. We'll suggest itineraries.">
+      {groupOn ? (
+        <Card style={[styles.groupCard, { borderColor: theme.tint, backgroundColor: theme.tintSoft }]}>
+          <ThemedText type="smallBold">
+            Planning {groupTrip.title} for {groupTrip.members.length} {groupTrip.members.length === 1 ? 'traveler' : 'travelers'}
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            Interests, budget and dates come from everyone’s answers. Change anything here; the itinerary you pick goes into the group’s draft.
+          </ThemedText>
+          <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/group/[id]', params: { id: groupTrip.id, step: '3' } })}>
+            <ThemedText type="smallBold" themeColor="tint">‹ Back to the group</ThemedText>
+          </Pressable>
+        </Card>
+      ) : (
+        <Card style={styles.groupCard}>
+          <View style={[styles.row, styles.between, styles.flush]}>
+            <View style={styles.flexText}>
+              <ThemedText type="smallBold">Going with friends?</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Invite them first. Everyone adds their dates and wishes, and we plan around all of you.
+              </ThemedText>
+            </View>
+            <Button variant="secondary" label="Plan together" onPress={() => router.push('/group/new')} />
+          </View>
+        </Card>
+      )}
       <View style={styles.searchWrap}>
         <TextInput
           value={query}
@@ -1099,6 +1160,7 @@ function Stepper({ label, name, onPress }: { label: string; name?: string; onPre
 }
 
 const styles = StyleSheet.create({
+  groupCard: { marginBottom: Spacing.three },
   note: { marginTop: -Spacing.two, marginBottom: Spacing.three },
   subhead: { marginBottom: Spacing.two },
   tours: { gap: Spacing.three, paddingBottom: Spacing.three },
